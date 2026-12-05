@@ -1,31 +1,21 @@
 import React, { useState, useEffect, useRef } from "react";
+import { Link } from "react-router-dom";
 import {
-  Typography,
-  Card,
-  CardBody,
-  Checkbox,
-  Input,
-  Button,
-} from "@material-tailwind/react";
-import {
-  CurrencyDollarIcon,
-  ChartBarIcon,
-  HomeModernIcon,
-  BanknotesIcon,
-  ClockIcon,
   MagnifyingGlassIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   ArrowsUpDownIcon,
-  SparklesIcon,
+  ArrowTrendingUpIcon,
   CalculatorIcon,
-} from "@heroicons/react/24/solid";
-import { StatisticsCard, AiValuationCard } from "@/widgets/cards";
+  ArrowTopRightOnSquareIcon,
+} from "@heroicons/react/24/outline";
 // 待需要顯示廣告時再取消註解啟用：
 // import { AdPopupModal, AdBanner } from "@/widgets/layout";
 import axios from "axios";
+import ReactECharts from "echarts-for-react";
+import * as echarts from "echarts";
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || '';
+const API_BASE_URL = import.meta.env.VITE_API_URL || "";
 const api = axios.create({
   baseURL: API_BASE_URL,
 });
@@ -64,24 +54,23 @@ const getDefaultDateRange = () => {
 
 const buildFilterParams = (filters) => {
   const params = new URLSearchParams();
-
   if (filters.city) params.append("city", filters.city);
   if (filters.district && filters.district !== "all") params.append("district", filters.district);
   if (filters.ageRange?.min) params.append("min_age", filters.ageRange.min);
   if (filters.ageRange?.max) params.append("max_age", filters.ageRange.max);
   if (filters.dateRange?.min) params.append("min_date", filters.dateRange.min);
   if (filters.dateRange?.max) params.append("max_date", filters.dateRange.max);
-
-  // 將陣列攤平，產生 building_types=大樓&building_types=透天 的格式
   if (filters.types?.length > 0) {
     filters.types.forEach((type) => params.append("building_types", type));
   }
-
   return params;
 };
 
-import ReactECharts from "echarts-for-react";
-import * as echarts from "echarts";
+const INPUT_CLASS =
+  "w-full h-10 rounded-lg border border-[#DEDBD2] bg-white px-3 text-sm text-[#141923] placeholder:text-[#596374] focus:border-[#0F4C5C] focus:outline-none transition-colors";
+const SELECT_CLASS =
+  "w-full h-10 rounded-lg border border-[#DEDBD2] bg-white px-3 text-sm font-medium text-[#141923] focus:border-[#0F4C5C] focus:outline-none cursor-pointer transition-colors";
+const LABEL_CLASS = "block text-xs font-semibold text-[#3F4959] mb-1.5";
 
 export function Home() {
   // ==========================================
@@ -94,16 +83,13 @@ export function Home() {
   ]);
   const [defaultDateRange] = useState(getDefaultDateRange);
 
-  // UI 表單草稿狀態（使用者調整時不直接觸發數據 API）
   const [selectedCity, setSelectedCity] = useState("臺南市");
   const [districts, setDistricts] = useState([]);
   const [selectedDistrict, setSelectedDistrict] = useState("all");
-
   const [selectedTypes, setSelectedTypes] = useState([]);
   const [ageRange, setAgeRange] = useState({ min: "", max: "" });
   const [dateRange, setDateRange] = useState(() => ({ ...defaultDateRange }));
 
-  // 實際生效的查詢條件（預設：臺南市、全部行政區、2022-01 至當前季度；點擊「執行查詢」才更新）
   const [activeFilters, setActiveFilters] = useState(() => ({
     city: "臺南市",
     district: "all",
@@ -121,7 +107,7 @@ export function Home() {
   );
 
   // ==========================================
-  // 2. 數據狀態與進階列表狀態 (新增搜尋、排序、分頁)
+  // 2. 數據狀態（實登統計、趨勢、供給快訊、成交明細）
   // ==========================================
   const [stats, setStats] = useState({
     total_count: 0,
@@ -130,13 +116,15 @@ export function Home() {
     total_amount_yi: 0,
     avg_age: 0,
   });
+  const [supplySummary, setSupplySummary] = useState(null);
+  const [isSupplyLoading, setIsSupplyLoading] = useState(false);
+
   const [trendData, setTrendData] = useState([]);
   const [showForecast, setShowForecast] = useState(true);
   const [forecastData, setForecastData] = useState(null);
   const [isForecastLoading, setIsForecastLoading] = useState(false);
   const [detailList, setDetailList] = useState([]);
 
-  // 新增：列表功能狀態
   const [searchTerm, setSearchTerm] = useState("");
   const [sortConfig, setSortConfig] = useState({ key: null, direction: "desc" });
   const [currentPage, setCurrentPage] = useState(1);
@@ -149,18 +137,15 @@ export function Home() {
   const [currentMapName, setCurrentMapName] = useState("");
 
   // ==========================================
-  // 3. 房貸試算連動狀態（移至右欄卡片下方並預設收合）
+  // 3. 房貸試算連動狀態（獨立於查詢條件，預設收合）
   // ==========================================
   const [showMortgageCalc, setShowMortgageCalc] = useState(false);
-  const mortgageCardRef = useRef(null);
-
   const [mortgageInput, setMortgageInput] = useState({
     unitPrice: 0,
     pings: 30,
     parkingPrice: 200,
     downPayment: 0,
   });
-
   const [loanConfig, setLoanConfig] = useState({
     years: 30,
     rate: 2.2,
@@ -204,10 +189,8 @@ export function Home() {
     const principal = loanAmountWan * 10000;
     const monthlyRate = loanConfig.rate / 100 / 12;
     const months = loanConfig.years * 12;
-
     if (principal <= 0) return 0;
     if (monthlyRate === 0) return Math.round(principal / months);
-
     const payment =
       (principal * monthlyRate * Math.pow(1 + monthlyRate, months)) /
       (Math.pow(1 + monthlyRate, months) - 1);
@@ -215,17 +198,15 @@ export function Home() {
   })();
 
   // ==========================================
-  // 4. 初始化與副作用 (Side Effects)
+  // 4. 初始化與副作用
   // ==========================================
   useEffect(() => {
-    const handleResize = () => {
-      setIsMobileViewport(window.innerWidth < 640);
-    };
+    const handleResize = () => setIsMobileViewport(window.innerWidth < 640);
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  // 按需載入單一縣市簡化地圖圖資（僅 4~65 KB，大幅加速手機載入並省頻寬）
+  // 按需載入單一縣市簡化地圖圖資（4~14 KB gzip）
   useEffect(() => {
     if (viewMode !== "map" || !activeFilters.city) return;
 
@@ -274,24 +255,18 @@ export function Home() {
     };
   }, [viewMode, activeFilters.city, mapRetryKey]);
 
-  // ==========================================
-  // A-3. 抓取熱力圖數據 (延遲載入拆分 - 3，依賴 activeFilters)
-  // ==========================================
+  // 熱力圖數據
   useEffect(() => {
     if (viewMode !== "map" || !activeFilters.city) return;
-
     let isCancelled = false;
     const params = buildFilterParams(activeFilters);
-    params.append("mode", mapMode); // 額外加入 map 專屬參數
+    params.append("mode", mapMode);
 
-    api.get("/api/map-data", { params })
+    api
+      .get("/api/map-data", { params })
       .then((res) => {
         if (isCancelled) return;
-        const normalizedData = res.data.map((item) => ({
-          ...item,
-          name: item.name.replace(/臺/g, "台"),
-        }));
-        setMapData(normalizedData);
+        setMapData(res.data.map((item) => ({ ...item, name: item.name.replace(/臺/g, "台") })));
       })
       .catch((err) => console.error("地圖 API 失敗:", err));
 
@@ -300,11 +275,12 @@ export function Home() {
     };
   }, [activeFilters, mapMode, viewMode]);
 
-  // 縣市變更時即時更新行政區選單（不觸發統計／明細／走勢／地圖查詢）
+  // 縣市變更時即時更新行政區選單
   useEffect(() => {
     let isCancelled = false;
     if (selectedCity) {
-      api.get(`/api/districts`, { params: { city: selectedCity } })
+      api
+        .get("/api/districts", { params: { city: selectedCity } })
         .then((res) => {
           if (isCancelled) return;
           setDistricts(res.data);
@@ -317,14 +293,13 @@ export function Home() {
     };
   }, [selectedCity]);
 
-  // ==========================================
-  // C. 核心數據抓取 (延遲載入拆分 - 1. 常駐查詢，依賴 activeFilters)
-  // ==========================================
+  // 核心統計、明細與官方供給快訊查詢
   useEffect(() => {
     let isCancelled = false;
     const params = buildFilterParams(activeFilters);
 
     setIsSearching(true);
+    setIsSupplyLoading(true);
 
     const statsRequest = api
       .get("/api/stats", { params })
@@ -343,7 +318,26 @@ export function Home() {
       })
       .catch((err) => console.error("獲取交易明細失敗:", err));
 
-    Promise.allSettled([statsRequest, transactionsRequest]).finally(() => {
+    const supplyRequest = api
+      .get("/api/supply/summary", {
+        params: {
+          city: activeFilters.city,
+          district: activeFilters.district,
+          max_date: activeFilters.dateRange?.max || undefined,
+        },
+      })
+      .then((res) => {
+        if (!isCancelled) setSupplySummary(res.data);
+      })
+      .catch((err) => {
+        console.error("獲取待售新成屋與空屋快訊失敗:", err);
+        if (!isCancelled) setSupplySummary(null);
+      })
+      .finally(() => {
+        if (!isCancelled) setIsSupplyLoading(false);
+      });
+
+    Promise.allSettled([statsRequest, transactionsRequest, supplyRequest]).finally(() => {
       if (!isCancelled) setIsSearching(false);
     });
 
@@ -352,46 +346,48 @@ export function Home() {
     };
   }, [activeFilters]);
 
-  // ==========================================
-  // C-1. 獨立查詢：走勢圖 (延遲載入拆分 - 2，依賴 activeFilters)
-  // ==========================================
+  // 走勢圖資料
   useEffect(() => {
     if (viewMode !== "chart") return;
-
     let isCancelled = false;
     const params = buildFilterParams(activeFilters);
 
-    api.get("/api/trends", { params })
+    api
+      .get("/api/trends", { params })
       .then((res) => {
         if (!isCancelled) setTrendData(res.data);
       })
-      .catch((err) => console.error("獲取走勢資料失敗:", err));
+      .catch((err) => console.error("獲取趨勢資料失敗:", err));
 
     return () => {
       isCancelled = true;
     };
   }, [activeFilters, viewMode]);
 
-  // ==========================================
-  // C-2. 機器學習未來 4 季走勢預測 (依賴 activeFilters)
-  // ==========================================
+  // 未來 4 季趨勢預測
   useEffect(() => {
-    if (viewMode !== "chart" || !showForecast) return;
-
+    if (viewMode !== "chart" || !showForecast || !activeFilters.city) return;
     let isCancelled = false;
-    const params = buildFilterParams(activeFilters);
-    params.append("horizon", "4");
+    const params = new URLSearchParams();
+    params.append("city", activeFilters.city);
+    if (activeFilters.district && activeFilters.district !== "all") {
+      params.append("district", activeFilters.district);
+    }
+    if (activeFilters.ageRange?.min) params.append("min_age", activeFilters.ageRange.min);
+    if (activeFilters.ageRange?.max) params.append("max_age", activeFilters.ageRange.max);
+    if (activeFilters.dateRange?.max) params.append("max_date", activeFilters.dateRange.max);
+    if (activeFilters.types?.length > 0) {
+      activeFilters.types.forEach((type) => params.append("building_types", type));
+    }
 
     setIsForecastLoading(true);
-    setForecastData(null);
-
     api
       .get("/api/ml/forecast", { params })
       .then((res) => {
         if (!isCancelled) setForecastData(res.data);
       })
       .catch((err) => {
-        console.error("獲取 AI 趨勢預測失敗:", err);
+        console.error("獲取趨勢預測失敗:", err);
         if (!isCancelled) setForecastData(null);
       })
       .finally(() => {
@@ -402,20 +398,6 @@ export function Home() {
       isCancelled = true;
     };
   }, [activeFilters, viewMode, showForecast]);
-
-  const handleApplyAiToMortgage = ({ unitPrice, pings, parkingPrice }) => {
-    const newTotal = unitPrice * pings + parkingPrice;
-    setMortgageInput({
-      unitPrice,
-      pings,
-      parkingPrice,
-      downPayment: Number((newTotal * 0.2).toFixed(1)),
-    });
-    setShowMortgageCalc(true);
-    setTimeout(() => {
-      mortgageCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 80);
-  };
 
   useEffect(() => {
     if (stats.avg_price > 0) {
@@ -443,7 +425,7 @@ export function Home() {
   };
 
   // ==========================================
-  // 💡 5. 進階列表處理邏輯 (搜尋 -> 排序 -> 分頁)
+  // 5. 列表搜尋、排序、分頁
   // ==========================================
   const filteredData = detailList.filter((item) =>
     item.address ? item.address.toLowerCase().includes(searchTerm.toLowerCase()) : true
@@ -470,7 +452,7 @@ export function Home() {
   const totalPages = Math.ceil(sortedData.length / itemsPerPage);
 
   // ==========================================
-  // 6. ECharts 配置（價量分離上下雙圖：上區專注單價與預測，下區呈現真實成交量，消除右側 Y 軸視覺干擾）
+  // 6. ECharts 配置（深港青 × 磚紅 × 暖赭，零 AI 紫藍漸層）
   // ==========================================
   const getTrendOption = () => {
     const districtName = activeFilters.district === "all" ? "全區" : activeFilters.district;
@@ -495,10 +477,20 @@ export function Home() {
     const forecastByLabel = Object.fromEntries(forecastPoints.map((p) => [p.label, p]));
 
     const legendData = [`${districtName}單價`, `${cityName}單價`];
-    if (hasValidForecast) {
-      legendData.push("模型預測單價");
-    }
+    if (hasValidForecast) legendData.push("模型預測單價");
     legendData.push(`${districtName}交易量`);
+
+    const formatCompactVolume = (val) => {
+      if (val >= 10000) {
+        const wan = val / 10000;
+        return `${Number.isInteger(wan) ? wan : wan.toFixed(1)}萬`;
+      }
+      if (val >= 1000) {
+        const k = val / 1000;
+        return `${Number.isInteger(k) ? k : k.toFixed(1)}k`;
+      }
+      return `${val}`;
+    };
 
     const series = [
       {
@@ -506,110 +498,117 @@ export function Home() {
         type: "line",
         xAxisIndex: 0,
         yAxisIndex: 0,
-        data: [...trendData.map((d) => d.district_avg), ...forecastPad],
         smooth: true,
-        symbolSize: 6,
-        lineStyle: { width: 3, type: "solid", color: "#2196F3" },
-        itemStyle: { color: "#2196F3" },
+        symbolSize: 5,
+        data: [...trendData.map((d) => d.district_avg), ...forecastPad],
+        itemStyle: { color: "#0F4C5C" },
+        lineStyle: { width: 2.8, color: "#0F4C5C" },
+        z: 4,
       },
       {
         name: `${cityName}單價`,
         type: "line",
         xAxisIndex: 0,
         yAxisIndex: 0,
-        data: [...trendData.map((d) => d.city_avg), ...forecastPad],
         smooth: true,
-        symbolSize: 6,
-        lineStyle: { width: 2, type: "dashed", color: "#F44336" },
-        itemStyle: { color: "#F44336" },
+        symbolSize: 4,
+        data: [...trendData.map((d) => d.city_avg), ...forecastPad],
+        itemStyle: { color: "#B93829" },
+        lineStyle: { width: 2, type: "dashed", color: "#B93829" },
+        z: 3,
       },
       {
         name: `${districtName}交易量`,
         type: "bar",
         xAxisIndex: 1,
         yAxisIndex: 1,
+        barMaxWidth: 22,
         data: [...trendData.map((d) => d.district_volume), ...forecastPad],
-        barMaxWidth: 30,
-        itemStyle: {
-          color: "rgba(96, 165, 250, 0.55)",
-          borderRadius: [4, 4, 0, 0],
-        },
+        itemStyle: { color: "rgba(15, 76, 92, 0.30)", borderRadius: [3, 3, 0, 0] },
+        z: 1,
       },
     ];
 
-    if (hasValidForecast && lastActualPrice != null) {
-      const preNulls = Array(Math.max(0, trendData.length - 1)).fill(null);
+    if (hasValidForecast) {
+      const prefixNulls = Array(Math.max(0, histLabels.length - 1)).fill(null);
+      const bandBaseData = [
+        ...prefixNulls,
+        lastActualPrice,
+        ...forecastPoints.map((p) => p.lower_bound),
+      ];
+      const bandSpanData = [
+        ...prefixNulls,
+        0,
+        ...forecastPoints.map((p) => Number((p.upper_bound - p.lower_bound).toFixed(2))),
+      ];
+      const forecastLineData = [
+        ...prefixNulls,
+        lastActualPrice,
+        ...forecastPoints.map((p) => p.predicted_price),
+      ];
 
-      // 80% 信賴區間帶（利用 ECharts 堆疊面積繪製下界 + 差值帶）
       series.push(
         {
-          name: "__band_lower",
+          name: "__band_base",
           type: "line",
           xAxisIndex: 0,
           yAxisIndex: 0,
-          stack: "ai-confidence-band",
-          data: [...preNulls, lastActualPrice, ...forecastPoints.map((p) => p.lower_bound)],
+          stack: "forecast_band",
           smooth: true,
           symbol: "none",
           silent: true,
           lineStyle: { opacity: 0 },
-          areaStyle: { opacity: 0 },
-          tooltip: { show: false },
+          data: bandBaseData,
         },
         {
-          name: "__band_upper",
+          name: "__band_span",
           type: "line",
           xAxisIndex: 0,
           yAxisIndex: 0,
-          stack: "ai-confidence-band",
-          data: [
-            ...preNulls,
-            0,
-            ...forecastPoints.map((p) => Number((p.upper_bound - p.lower_bound).toFixed(2))),
-          ],
+          stack: "forecast_band",
           smooth: true,
           symbol: "none",
           silent: true,
           lineStyle: { opacity: 0 },
-          areaStyle: { color: "rgba(124, 58, 237, 0.14)" },
-          tooltip: { show: false },
+          areaStyle: { color: "rgba(180, 118, 22, 0.16)" },
+          data: bandSpanData,
         },
         {
           name: "模型預測單價",
           type: "line",
           xAxisIndex: 0,
           yAxisIndex: 0,
-          data: [...preNulls, lastActualPrice, ...forecastPoints.map((p) => p.predicted_price)],
           smooth: true,
           symbol: "diamond",
-          symbolSize: 7,
-          lineStyle: { width: 3, type: "dashed", color: "#7C3AED" },
-          itemStyle: { color: "#7C3AED" },
+          symbolSize: 6,
+          data: forecastLineData,
+          itemStyle: { color: "#9A5B13" },
+          lineStyle: { width: 2.5, type: "dashed", color: "#9A5B13" },
+          z: 5,
         }
       );
     }
 
-    const formatCompactVolume = (val) => {
-      if (val >= 10000) return `${(val / 10000).toFixed(1)}萬`;
-      if (val >= 1000) return `${(val / 1000).toFixed(val % 1000 === 0 ? 0 : 1)}k`;
-      return `${val}`;
-    };
-
     return {
       axisPointer: {
         link: [{ xAxisIndex: "all" }],
+        lineStyle: { color: "#596374", width: 1, type: "dashed" },
       },
       tooltip: {
         trigger: "axis",
-        axisPointer: { type: "cross" },
+        confine: true,
+        backgroundColor: "#FFFFFF",
+        borderColor: "#DEDBD2",
+        borderWidth: 1,
+        textStyle: { color: "#141923", fontSize: 12 },
+        axisPointer: { type: "line" },
         formatter: (params) => {
           if (!params || params.length === 0) return "";
-          const axisLabel = params[0].name;
+          const axisLabel = params[0].axisValue;
           const isForecastQuarter = Boolean(forecastByLabel[axisLabel]);
-          let res = `<div style="font-weight:bold;margin-bottom:4px;border-bottom:1px solid #ccc;padding-bottom:4px;">${axisLabel}${
-            isForecastQuarter ? ' <span style="color:#7C3AED;">(模型預測)</span>' : ""
+          let res = `<div style="font-weight:700;margin-bottom:4px;border-bottom:1px solid #ECEAE2;padding-bottom:4px;">${axisLabel}${
+            isForecastQuarter ? ' <span style="color:#9A5B13;">(模型預測)</span>' : ""
           }</div>`;
-
           const seen = new Set();
           params.forEach((p) => {
             if (!p.seriesName || p.seriesName.startsWith("__band_") || p.value == null) return;
@@ -618,14 +617,12 @@ export function Home() {
             if (!isForecastQuarter && p.seriesName === "模型預測單價") return;
             const unit = p.seriesType === "bar" ? "筆" : "萬/坪";
             const displayVal = p.seriesType === "bar" ? Number(p.value).toLocaleString() : p.value;
-            res += `${p.marker} ${p.seriesName}: <span style="font-weight:bold;">${displayVal} ${unit}</span><br/>`;
+            res += `${p.marker} ${p.seriesName}：<span style="font-weight:700;">${displayVal} ${unit}</span><br/>`;
           });
-
           if (isForecastQuarter) {
             const fp = forecastByLabel[axisLabel];
-            res += `<div style="margin-top:4px;color:#6D28D9;font-size:12px;">80% 預測區間：<b>${fp.lower_bound} ~ ${fp.upper_bound} 萬/坪</b></div>`;
+            res += `<div style="margin-top:4px;color:#78350F;font-size:12px;">80% 預測區間：<b>${fp.lower_bound} ～ ${fp.upper_bound} 萬/坪</b></div>`;
           }
-
           return res;
         },
       },
@@ -633,8 +630,8 @@ export function Home() {
         type: "scroll",
         data: legendData,
         bottom: 0,
-        itemGap: isMobileViewport ? 10 : 14,
-        textStyle: { fontSize: isMobileViewport ? 11 : 12, color: "#475569" },
+        itemGap: isMobileViewport ? 10 : 16,
+        textStyle: { fontSize: 12, color: "#3F4959" },
       },
       grid: [
         { left: isMobileViewport ? 44 : 56, right: isMobileViewport ? 12 : 20, top: 32, height: isMobileViewport ? "50%" : "54%" },
@@ -645,7 +642,7 @@ export function Home() {
           type: "category",
           gridIndex: 0,
           data: allLabels,
-          axisLine: { lineStyle: { color: "#cbd5e1" } },
+          axisLine: { lineStyle: { color: "#DEDBD2" } },
           axisTick: { show: false },
           axisLabel: { show: false },
         },
@@ -653,8 +650,8 @@ export function Home() {
           type: "category",
           gridIndex: 1,
           data: allLabels,
-          axisLine: { lineStyle: { color: "#cbd5e1" } },
-          axisLabel: { color: "#64748b", fontSize: isMobileViewport ? 10 : 11 },
+          axisLine: { lineStyle: { color: "#DEDBD2" } },
+          axisLabel: { color: "#475162", fontSize: 11 },
           axisPointer: { type: "shadow" },
         },
       ],
@@ -663,22 +660,18 @@ export function Home() {
           type: "value",
           gridIndex: 0,
           name: "單價 (萬/坪)",
-          nameTextStyle: { color: "#64748b", fontSize: isMobileViewport ? 10 : 11, padding: [0, 0, 4, 0] },
-          axisLabel: { color: "#64748b", fontSize: isMobileViewport ? 10 : 11 },
-          splitLine: { lineStyle: { color: "#f1f5f9" } },
+          nameTextStyle: { color: "#475162", fontSize: 11, padding: [0, 0, 4, 0] },
+          axisLabel: { color: "#475162", fontSize: 11 },
+          splitLine: { lineStyle: { color: "#ECEAE2" } },
         },
         {
           type: "value",
           gridIndex: 1,
           name: "成交量 (筆)",
-          nameTextStyle: { color: "#94a3b8", fontSize: isMobileViewport ? 10 : 11, padding: [0, 0, 2, 0] },
+          nameTextStyle: { color: "#596374", fontSize: 11, padding: [0, 0, 2, 0] },
           splitNumber: 2,
-          axisLabel: {
-            color: "#94a3b8",
-            fontSize: isMobileViewport ? 10 : 11,
-            formatter: formatCompactVolume,
-          },
-          splitLine: { lineStyle: { color: "#f8fafc" } },
+          axisLabel: { color: "#596374", fontSize: 11, formatter: formatCompactVolume },
+          splitLine: { lineStyle: { color: "#F3F1EB" } },
         },
       ],
       series,
@@ -692,13 +685,17 @@ export function Home() {
       tooltip: {
         trigger: "item",
         confine: true,
+        backgroundColor: "#FFFFFF",
+        borderColor: "#DEDBD2",
+        borderWidth: 1,
+        textStyle: { color: "#141923", fontSize: 12 },
         formatter: (params) => {
           if (!params.data) return `<div><b>${params.name}</b><br/>無成交資料</div>`;
           return `
           <div>
-            <div style="font-weight:bold;font-size:14px;">${params.name}</div>
+            <div style="font-weight:700;font-size:14px;">${params.name}</div>
             <div style="margin-top:6px;">${isPriceMode ? "價格強度" : "成交熱度"}：<b>${params.value}%</b></div>
-            <div style="margin-top:4px;">成交筆數：<b>${params.data.actual_count}</b></div>
+            <div style="margin-top:4px;">成交筆數：<b>${params.data.actual_count}</b> 筆</div>
           </div>`;
         },
       },
@@ -708,11 +705,12 @@ export function Home() {
         orient: isMobileViewport ? "horizontal" : "vertical",
         left: isMobileViewport ? "center" : "left",
         bottom: isMobileViewport ? 6 : 20,
-        itemWidth: isMobileViewport ? 12 : 18,
+        itemWidth: isMobileViewport ? 12 : 16,
         itemHeight: isMobileViewport ? 100 : 130,
         calculable: !isMobileViewport,
-        text: ["熱", "冷"],
-        inRange: { color: ["#3b82f6", "#93c5fd", "#dbeafe", "#f8fafc", "#fee2e2", "#fca5a5", "#ef4444"] },
+        text: ["較高", "較低"],
+        textStyle: { color: "#3F4959", fontSize: 12 },
+        inRange: { color: ["#1D4ED8", "#60A5FA", "#DBEAFE", "#F8FAFC", "#FECACA", "#F87171", "#B91C1C"] },
       },
       series: [
         {
@@ -725,477 +723,770 @@ export function Home() {
           nameProperty: "full_identity",
           label: {
             show: true,
-            fontSize: isMobileViewport ? 9 : 10,
-            color: "#1e293b",
+            fontSize: isMobileViewport ? 9 : 11,
+            color: "#141923",
             formatter: (params) => (params.name || "").replace(stdCity, ""),
           },
-          itemStyle: { borderColor: "#94a3b8", borderWidth: 0.8, areaColor: "#f1f5f9" },
-          emphasis: { label: { color: "#111", fontWeight: "bold" }, itemStyle: { borderColor: "#222", borderWidth: 2 } },
+          itemStyle: { borderColor: "#94A3B8", borderWidth: 0.8, areaColor: "#EFEDE7" },
+          emphasis: { label: { color: "#141923", fontWeight: "bold" }, itemStyle: { borderColor: "#141923", borderWidth: 2 } },
           data: mapData,
         },
       ],
     };
   };
 
+  const activeScopeTitle = `${activeFilters.city}${activeFilters.district === "all" ? "" : activeFilters.district}`;
+  const activeTypeSummary = activeFilters.types.length > 0 ? activeFilters.types.join("、") : "全部建物型態";
+  const activeAgeSummary =
+    activeFilters.ageRange.min || activeFilters.ageRange.max
+      ? `屋齡 ${activeFilters.ageRange.min || "0"}～${activeFilters.ageRange.max || "不限"} 年`
+      : "不限屋齡";
+
+  const nbInfo = supplySummary?.newbuild;
+  const vcInfo = supplySummary?.vacancy;
+
   return (
-    <div className="mt-4 sm:mt-8 flex flex-col gap-5 sm:gap-8 min-w-0">
-      {/* 頂部三欄位佈局 */}
-      <div className="grid grid-cols-1 gap-5 sm:gap-6 md:grid-cols-12 min-w-0">
-        {/* === 左欄：區域與交易條件篩選 === */}
-        <div className="md:col-span-3 min-w-0">
-          <Card className="h-fit">
-            <CardBody className="p-4 sm:p-6 flex flex-col gap-5 sm:gap-6">
-              <form onSubmit={handleSearchSubmit} className="flex flex-col gap-6">
-                <div>
-                  <Typography variant="h6" color="blue-gray" className="mb-4">區域搜尋</Typography>
-                  <div className="flex flex-col gap-4">
-                    <div className="w-full">
-                      <label className="block text-xs font-bold text-blue-gray-500 mb-1 uppercase">選擇縣市</label>
-                      <select
-                        className="w-full h-11 px-3 border border-blue-gray-200 rounded-lg text-sm text-blue-gray-700 bg-white focus:border-gray-900 focus:outline-none transition-all cursor-pointer"
-                        value={selectedCity}
-                        onChange={(e) => handleCityChange(e.target.value)}
-                      >
-                        {cities.map((c) => <option key={c} value={c}>{c}</option>)}
-                      </select>
-                    </div>
-                    <div className="w-full">
-                      <label className="block text-xs font-bold text-blue-gray-500 mb-1 uppercase">選擇行政區</label>
-                      <select
-                        className="w-full h-11 px-3 border border-blue-gray-200 rounded-lg text-sm text-blue-gray-700 bg-white focus:border-gray-900 focus:outline-none transition-all cursor-pointer"
-                        value={selectedDistrict}
-                        onChange={(e) => setSelectedDistrict(e.target.value)}
-                      >
-                        <option value="all">全部行政區</option>
-                        {districts.map((d) => <option key={d.trim()} value={d.trim()}>{d.trim()}</option>)}
-                      </select>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 交易條件篩選 (移除了價格區間，變更排版) */}
-                <div>
-                  <Typography variant="small" className="font-bold text-blue-gray-500 mb-3 uppercase">
-                    交易條件篩選
-                  </Typography>
-                  <div className="grid grid-cols-2 gap-3 mb-4">
-                    <Input label="最短屋齡" type="number" containerProps={{ className: "!min-w-0" }} value={ageRange.min} onChange={(e) => setAgeRange({ ...ageRange, min: e.target.value })} />
-                    <Input label="最長屋齡" type="number" containerProps={{ className: "!min-w-0" }} value={ageRange.max} onChange={(e) => setAgeRange({ ...ageRange, max: e.target.value })} />
-                  </div>
-                  <div className="grid grid-cols-1 2xl:grid-cols-2 gap-3">
-                    <Input label="起始月份" type="month" containerProps={{ className: "!min-w-0" }} value={dateRange.min} onChange={(e) => setDateRange({ ...dateRange, min: e.target.value })} />
-                    <Input label="結束月份" type="month" containerProps={{ className: "!min-w-0" }} value={dateRange.max} onChange={(e) => setDateRange({ ...dateRange, max: e.target.value })} />
-                  </div>
-                </div>
-
-                {/* 建物型態 */}
-                <div>
-                  <Typography variant="small" className="font-bold text-blue-gray-500 mb-2 uppercase">建物型態</Typography>
-                  <div className="grid grid-cols-2 gap-1">
-                    {["住宅大樓", "華廈", "公寓", "透天厝"].map((type) => (
-                      <Checkbox
-                        key={type}
-                        label={type}
-                        checked={selectedTypes.includes(type)}
-                        ripple={false}
-                        containerProps={{ className: "p-0" }}
-                        labelProps={{ className: "text-sm font-medium text-blue-gray-700" }}
-                        onChange={(e) => handleTypeChange(type, e.target.checked)}
-                      />
-                    ))}
-                  </div>
-                </div>
-
-                {/* 顯式執行查詢按鈕 */}
-                <div>
-                  <Button
-                    type="submit"
-                    color="blue"
-                    size="lg"
-                    fullWidth
-                    className="flex items-center justify-center gap-2 text-sm font-bold shadow-md hover:shadow-lg transition-all"
-                  >
-                    <MagnifyingGlassIcon className="h-4 w-4" />
-                    {isSearching ? "查詢中..." : "執行查詢"}
-                  </Button>
-                  {hasPendingFilterChanges && !isSearching && (
-                    <Typography
-                      variant="small"
-                      className="mt-2 text-center text-xs font-medium text-amber-700"
-                    >
-                      條件已變更，請點擊「執行查詢」更新數據
-                    </Typography>
-                  )}
-                </div>
-              </form>
-            </CardBody>
-          </Card>
+    <div className="flex flex-col gap-5 sm:gap-6 min-w-0">
+      {/* 頁面頂部主標列（語意清晰 h1，建立明確字階） */}
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+        <div className="min-w-0">
+          <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-[#141923] leading-tight">
+            {activeScopeTitle} 實價行情總覽
+          </h1>
+          <p className="mt-1 text-sm text-[#475162]">
+            查詢範圍：{activeFilters.dateRange.min} ～ {activeFilters.dateRange.max} · {activeAgeSummary} · {activeTypeSummary}
+          </p>
         </div>
 
-        {/* === 中欄：核心視覺化 === */}
-        <div className="md:col-span-6 min-w-0">
-          <Card className="h-[540px] sm:h-[640px] md:h-[780px]">
-            <CardBody className="p-4 sm:p-6 flex flex-col h-full min-w-0">
-              <div className="flex flex-col sm:flex-row sm:flex-wrap justify-between items-start gap-3 mb-3 sm:mb-4">
-                <div className="min-w-0">
-                  <Typography variant="h5" color="blue-gray" className="text-lg sm:text-xl leading-snug">
-                    {viewMode === "chart" ? `${activeFilters.city}${activeFilters.district === "all" ? "" : activeFilters.district} 房價強弱走勢` : `${activeFilters.city} 行政區房價熱力分佈`}
-                  </Typography>
-                  <Typography variant="small" className="text-xs sm:text-sm text-blue-gray-400 font-normal mt-0.5">
-                    {viewMode === "chart" ? "對照縣市大盤之相對趨勢與 AI 未來 4 季預測" : "以該縣市篩選均價為 100% 基準之區域強弱分佈"}
-                  </Typography>
-                </div>
-                <div className="flex flex-wrap sm:flex-col items-center sm:items-end justify-between sm:justify-start gap-2 w-full sm:w-auto">
-                  <div className="flex bg-blue-gray-100 p-1 rounded-xl">
-                    <button onClick={() => setViewMode("chart")} className={`px-4 sm:px-5 py-1.5 sm:py-2 text-xs sm:text-sm font-bold rounded-lg transition-all ${viewMode === "chart" ? "bg-white shadow-md text-blue-500" : "text-gray-600 hover:text-gray-900"}`}>
-                      走勢圖
-                    </button>
-                    <button onClick={() => setViewMode("map")} className={`px-4 sm:px-5 py-1.5 sm:py-2 text-xs sm:text-sm font-bold rounded-lg transition-all ${viewMode === "map" ? "bg-white shadow-md text-blue-500" : "text-gray-600 hover:text-gray-900"}`}>
-                      熱力圖
-                    </button>
-                  </div>
-                  {viewMode === "chart" && (
-                    <button
-                      type="button"
-                      onClick={() => setShowForecast((prev) => !prev)}
-                      className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold rounded-lg border transition-all ${
-                        showForecast
-                          ? "bg-purple-50 text-purple-700 border-purple-200 shadow-sm"
-                          : "bg-gray-50 text-gray-500 border-gray-200 hover:bg-gray-100"
-                      }`}
-                    >
-                      <SparklesIcon className="h-3.5 w-3.5" />
-                      AI 未來 4 季預測：{showForecast ? "開啟" : "關閉"}
-                    </button>
-                  )}
-                  {viewMode === "map" && (
-                    <div className="flex bg-orange-50 p-1 rounded-lg border border-orange-100">
-                      <button onClick={() => setMapMode("price")} className={`px-2.5 sm:px-3 py-1.5 text-[11px] font-bold rounded-md transition-all ${mapMode === "price" ? "bg-orange-500 text-white shadow-sm" : "text-orange-800 hover:bg-orange-100"}`}>
-                        價格強度 %
-                      </button>
-                      <button onClick={() => setMapMode("volume")} className={`px-2.5 sm:px-3 py-1.5 text-[11px] font-bold rounded-md transition-all ${mapMode === "volume" ? "bg-orange-500 text-white shadow-sm" : "text-orange-800 hover:bg-orange-100"}`}>
-                        成交熱度 %
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {viewMode === "chart" && showForecast && (
-                <div className="mb-4 rounded-xl border border-purple-100 bg-purple-50/60 px-4 py-2.5 text-xs text-purple-900 flex flex-wrap items-center justify-between gap-2">
-                  {isForecastLoading ? (
-                    <span className="font-medium text-purple-700">AI 時間序列模型運算未來 4 季走勢中...</span>
-                  ) : forecastData?.available ? (
-                    <>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 font-bold ${
-                            forecastData.expected_change_pct >= 1.5
-                              ? "bg-green-100 text-green-800"
-                              : forecastData.expected_change_pct <= -1.5
-                              ? "bg-amber-100 text-amber-800"
-                              : "bg-blue-100 text-blue-800"
-                          }`}
-                        >
-                          {forecastData.trend_direction}
-                        </span>
-                        <span>
-                          預估至 <strong>{forecastData.forecast[forecastData.forecast.length - 1]?.label}</strong>：
-                          <strong className="text-purple-800 ml-1">
-                            {forecastData.final_predicted_price} 萬/坪
-                          </strong>
-                          （{forecastData.expected_change_pct >= 0 ? "+" : ""}
-                          {forecastData.expected_change_pct}%）
-                        </span>
-                      </div>
-                      <span className="text-[11px] text-purple-700/80">
-                        回測誤差 MAPE {forecastData.backtest_mape}% · 參考近 {forecastData.training_quarters} 季
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-purple-700/80">
-                      {forecastData?.reason || "歷史季度資料不足，暫無法顯示 AI 趨勢預測"}
-                    </span>
-                  )}
-                </div>
-              )}
-
-              <div className="flex-grow min-h-0">
-                {viewMode === "chart" ? (
-                  trendData.length > 0 ? (
-                    <ReactECharts key="trend-chart" option={getTrendOption()} style={{ height: "100%", width: "100%" }} notMerge={true} />
-                  ) : (
-                    <div className="flex h-full items-center justify-center bg-gray-50 rounded-3xl border-2 border-dashed border-gray-200 p-4 text-center">
-                      <Typography color="blue-gray" className="opacity-40 font-bold">暫無篩選範圍內之走勢數據</Typography>
-                    </div>
-                  )
-                ) : isMapLoaded ? (
-                  <ReactECharts key={`${currentMapName}_${isMobileViewport ? "m" : "d"}`} option={getMapOption()} style={{ height: "100%", width: "100%" }} notMerge={true} lazyUpdate={false} />
-                ) : mapLoadError ? (
-                  <div className="flex h-full flex-col items-center justify-center gap-3 bg-blue-gray-50 rounded-3xl border-2 border-dashed border-blue-gray-100 p-6 text-center">
-                    <Typography color="blue-gray" className="font-bold text-base">{mapLoadError}</Typography>
-                    <Button
-                      size="sm"
-                      color="blue"
-                      onClick={() => setMapRetryKey((k) => k + 1)}
-                      className="font-bold"
-                    >
-                      重新載入地圖
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="flex h-full flex-col items-center justify-center bg-blue-gray-50 rounded-3xl border-2 border-dashed border-blue-gray-100 p-6 text-center">
-                    <Typography color="blue-gray" className="font-bold text-base sm:text-lg mb-1">
-                      載入 {activeFilters.city} 地圖圖資中...
-                    </Typography>
-                    <Typography variant="small" className="text-xs text-blue-gray-400">
-                      已最佳化為單縣市輕量圖資
-                    </Typography>
-                  </div>
-                )}
-              </div>
-            </CardBody>
-          </Card>
-        </div>
-
-        {/* === 右欄：統計卡片 + 可收合房貸試算工具 === */}
-        <div className="md:col-span-3 min-w-0 flex flex-col gap-4 sm:gap-5">
-          <StatisticsCard title="平均成交單價" value={`${stats.avg_price?.toLocaleString() || 0} 萬/坪`} color="blue" icon={<CurrencyDollarIcon className="h-7 w-7 text-white" />} />
-          <StatisticsCard title="總成交件數" value={`${stats.total_count?.toLocaleString() || 0} 筆`} color="green" icon={<ChartBarIcon className="h-7 w-7 text-white" />} />
-          <StatisticsCard title="累積成交總額" value={`${stats.total_amount_yi || 0} 億元`} color="red" icon={<BanknotesIcon className="h-7 w-7 text-white" />} />
-          <StatisticsCard title="平均移轉面積" value={`${stats.avg_pings || 0} 坪`} color="orange" icon={<HomeModernIcon className="h-7 w-7 text-white" />} />
-          <StatisticsCard title="平均成交屋齡" value={stats.avg_age ? `${Number(stats.avg_age).toFixed(1)} 年` : "無資料"} color="indigo" icon={<ClockIcon className="h-7 w-7 text-white" />} />
-
-          {/* 房貸試算（獨立於查詢條件之外，透過開關展開） */}
-          <Card ref={mortgageCardRef} className="border border-blue-gray-100 shadow-sm">
-            <CardBody className="p-4">
-              <button
-                type="button"
-                role="switch"
-                aria-checked={showMortgageCalc}
-                aria-label="切換顯示房貸試算工具"
-                onClick={() => setShowMortgageCalc((prev) => !prev)}
-                className="w-full flex items-center justify-between gap-3 text-left cursor-pointer focus:outline-none"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-tr from-cyan-600 to-blue-500 text-white shadow-sm">
-                    <CalculatorIcon className="h-6 w-6" />
-                  </div>
-                  <div className="min-w-0">
-                    <Typography variant="h6" color="blue-gray" className="text-sm font-bold leading-tight">
-                      房貸試算工具
-                    </Typography>
-                    <Typography variant="small" className="text-[11px] text-blue-gray-400 font-normal truncate">
-                      {showMortgageCalc ? "已展開（獨立試算，非查詢條件）" : "開啟開關即可試算月付金"}
-                    </Typography>
-                  </div>
-                </div>
-                <span
-                  aria-hidden="true"
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ${
-                    showMortgageCalc ? "bg-blue-500" : "bg-blue-gray-200"
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform duration-200 ${
-                      showMortgageCalc ? "translate-x-6" : "translate-x-1"
-                    }`}
-                  />
-                </span>
-              </button>
-
-              {showMortgageCalc && (
-                <div className="mt-4 pt-4 border-t border-blue-gray-50 flex flex-col gap-4">
-                  <div className="space-y-4">
-                    <div className="grid grid-cols-2 gap-3">
-                      <Input label="單價 (萬/坪)" type="number" step="0.1" containerProps={{ className: "!min-w-0" }} value={mortgageInput.unitPrice} onChange={(e) => setMortgageInput({ ...mortgageInput, unitPrice: parseFloat(e.target.value) || 0 })} />
-                      <Input label="預計坪數" type="number" containerProps={{ className: "!min-w-0" }} value={mortgageInput.pings} onChange={(e) => setMortgageInput({ ...mortgageInput, pings: parseFloat(e.target.value) || 0 })} />
-                    </div>
-                    <Input label="車位總價 (萬)" type="number" containerProps={{ className: "!min-w-0" }} value={mortgageInput.parkingPrice} onChange={(e) => setMortgageInput({ ...mortgageInput, parkingPrice: parseFloat(e.target.value) || 0 })} />
-                    <div className="relative pb-2">
-                      <Input label="自備款 (萬)" type="number" containerProps={{ className: "!min-w-0" }} value={mortgageInput.downPayment} onChange={(e) => setMortgageInput({ ...mortgageInput, downPayment: parseFloat(e.target.value) || 0 })} />
-                      {mortgageInput.downPayment <= minDownPaymentWan && (
-                        <Typography variant="small" color="red" className="absolute -bottom-3 right-0 text-[10px] font-bold">
-                          *最低自備款: {Math.round(minDownPaymentWan)} 萬
-                        </Typography>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <Input label="貸款成數 (%)" type="number" disabled containerProps={{ className: "!min-w-0" }} value={loanPct.toFixed(1)} className="bg-gray-50" />
-                      <Input label="年利率 (%)" type="number" step="0.1" containerProps={{ className: "!min-w-0" }} value={loanConfig.rate} onChange={(e) => setLoanConfig({ ...loanConfig, rate: parseFloat(e.target.value) || 0 })} />
-                    </div>
-                  </div>
-
-                  <div className="p-4 bg-blue-50 rounded-2xl border border-blue-100 flex flex-col gap-2.5 shadow-sm">
-                    <div className="flex justify-between items-center border-b border-blue-200 pb-2">
-                      <Typography variant="small" className="font-bold text-blue-800">預估房屋總價</Typography>
-                      <Typography variant="h6" color="blue">{Math.round(estimatedTotalPriceWan).toLocaleString()} 萬</Typography>
-                    </div>
-                    <div>
-                      <Typography variant="small" className="font-bold text-blue-800 mb-1">預估每月還款（30 年）</Typography>
-                      <div className="flex items-baseline gap-1">
-                        <Typography variant="h4" color="blue">${monthlyPayment.toLocaleString()}</Typography>
-                        <Typography variant="small" className="text-blue-gray-500 font-bold">元</Typography>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </CardBody>
-          </Card>
-        </div>
+        <Link
+          to="/dashboard/risk-watch"
+          className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-[#DEDBD2] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F4C5C] hover:border-[#0F4C5C] hover:bg-[#E6F1F3] transition-colors"
+        >
+          查看預售解約、新成屋與空屋完整趨勢
+          <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" />
+        </Link>
       </div>
 
-      {/* --- 單戶智慧行情估價模組 --- */}
-      <AiValuationCard
-        cities={cities}
-        activeCity={activeFilters.city}
-        activeDistrict={activeFilters.district}
-        initialDistricts={selectedCity === activeFilters.city ? districts : []}
-        onApplyToMortgage={handleApplyAiToMortgage}
-      />
+      {/* 頂部三欄工作區：左篩選 | 中視覺化 | 右行情與供給摘要面板 */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 min-w-0 items-start">
+        {/* === 左欄：區域與交易條件篩選 === */}
+        <section
+          aria-label="區域與交易條件篩選"
+          className="lg:col-span-3 min-w-0 rounded-xl border border-[#DEDBD2] bg-white p-4 sm:p-5"
+        >
+          <h2 className="text-base font-bold text-[#141923] pb-3 border-b border-[#ECEAE2]">
+            區域與條件篩選
+          </h2>
+
+          <form onSubmit={handleSearchSubmit} className="mt-4 flex flex-col gap-4">
+            <div className="flex flex-col gap-3">
+              <div>
+                <label htmlFor="filter-city" className={LABEL_CLASS}>選擇縣市</label>
+                <select
+                  id="filter-city"
+                  className={SELECT_CLASS}
+                  value={selectedCity}
+                  onChange={(e) => handleCityChange(e.target.value)}
+                >
+                  {cities.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="filter-district" className={LABEL_CLASS}>選擇行政區</label>
+                <select
+                  id="filter-district"
+                  className={SELECT_CLASS}
+                  value={selectedDistrict}
+                  onChange={(e) => setSelectedDistrict(e.target.value)}
+                >
+                  <option value="all">全部行政區</option>
+                  {districts.map((d) => (
+                    <option key={d.trim()} value={d.trim()}>{d.trim()}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-[#ECEAE2]">
+              <p className="text-xs font-bold text-[#3F4959] mb-2.5">屋齡與時間範圍（留空即不限）</p>
+              <div className="grid grid-cols-2 gap-2.5 mb-3">
+                <div>
+                  <label htmlFor="filter-min-age" className={LABEL_CLASS}>最短屋齡 (年)</label>
+                  <input
+                    id="filter-min-age"
+                    type="number"
+                    min="0"
+                    placeholder="不限"
+                    className={INPUT_CLASS}
+                    value={ageRange.min}
+                    onChange={(e) => setAgeRange({ ...ageRange, min: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="filter-max-age" className={LABEL_CLASS}>最長屋齡 (年)</label>
+                  <input
+                    id="filter-max-age"
+                    type="number"
+                    min="0"
+                    placeholder="不限"
+                    className={INPUT_CLASS}
+                    value={ageRange.max}
+                    onChange={(e) => setAgeRange({ ...ageRange, max: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2 gap-2.5">
+                <div>
+                  <label htmlFor="filter-min-date" className={LABEL_CLASS}>起始月份</label>
+                  <input
+                    id="filter-min-date"
+                    type="month"
+                    className={INPUT_CLASS}
+                    value={dateRange.min}
+                    onChange={(e) => setDateRange({ ...dateRange, min: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="filter-max-date" className={LABEL_CLASS}>結束月份</label>
+                  <input
+                    id="filter-max-date"
+                    type="month"
+                    className={INPUT_CLASS}
+                    value={dateRange.max}
+                    onChange={(e) => setDateRange({ ...dateRange, max: e.target.value })}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-[#ECEAE2]">
+              <p className="text-xs font-bold text-[#3F4959] mb-2">建物型態（都不勾即全部顯示）</p>
+              <div className="grid grid-cols-2 gap-2">
+                {["住宅大樓", "華廈", "公寓", "透天厝"].map((type) => {
+                  const checked = selectedTypes.includes(type);
+                  return (
+                    <label
+                      key={type}
+                      className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs font-semibold cursor-pointer select-none transition-colors ${
+                        checked
+                          ? "border-[#0F4C5C] bg-[#E6F1F3] text-[#0B3B48]"
+                          : "border-[#DEDBD2] bg-white text-[#3F4959] hover:bg-[#F6F5F1]"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => handleTypeChange(type, e.target.checked)}
+                        className="h-4 w-4 rounded accent-[#0F4C5C]"
+                      />
+                      <span>{type}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-1">
+              <button
+                type="submit"
+                disabled={isSearching}
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0F4C5C] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#0B3B48] disabled:opacity-60 transition-colors"
+              >
+                <MagnifyingGlassIcon className="h-4 w-4" />
+                {isSearching ? "查詢資料中..." : "執行查詢"}
+              </button>
+              {hasPendingFilterChanges && !isSearching && (
+                <p className="mt-2 rounded-lg border border-[#E7D3A3] bg-[#FEF7E6] px-3 py-1.5 text-center text-xs font-semibold text-[#78350F]">
+                  條件已變更，請點擊「執行查詢」更新數據
+                </p>
+              )}
+            </div>
+          </form>
+        </section>
+
+        {/* === 中欄：價量走勢圖與按需載入縣市熱力圖 === */}
+        <section
+          aria-label="房價走勢與熱力圖"
+          className="lg:col-span-6 min-w-0 rounded-xl border border-[#DEDBD2] bg-white p-4 sm:p-6 flex flex-col h-[540px] sm:h-[640px] lg:h-[760px]"
+        >
+          <div className="flex flex-col sm:flex-row sm:flex-wrap justify-between items-start gap-3 pb-4 border-b border-[#ECEAE2]">
+            <div className="min-w-0">
+              <h2 className="text-lg font-bold text-[#141923] leading-snug">
+                {viewMode === "chart"
+                  ? `${activeScopeTitle} 價量走勢與趨勢預測`
+                  : `${activeFilters.city} 行政區房價熱力分佈`}
+              </h2>
+              <p className="mt-0.5 text-xs text-[#475162]">
+                {viewMode === "chart"
+                  ? "上方為每季單坪均價（對照縣市大盤）與未來 4 季區間，下方為各季成交筆數"
+                  : "以該縣市篩選條件下之平均單坪價（或平均件數）為 100% 基準線"}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap sm:flex-col items-center sm:items-end justify-between sm:justify-start gap-2 w-full sm:w-auto">
+              <div className="flex rounded-lg bg-[#EFEDE7] p-1">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("chart")}
+                  className={`rounded-md px-4 py-1.5 text-xs font-bold transition-colors ${
+                    viewMode === "chart"
+                      ? "bg-white text-[#0F4C5C] shadow-sm"
+                      : "text-[#3F4959] hover:text-[#141923]"
+                  }`}
+                >
+                  走勢圖
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("map")}
+                  className={`rounded-md px-4 py-1.5 text-xs font-bold transition-colors ${
+                    viewMode === "map"
+                      ? "bg-white text-[#0F4C5C] shadow-sm"
+                      : "text-[#3F4959] hover:text-[#141923]"
+                  }`}
+                >
+                  熱力圖
+                </button>
+              </div>
+
+              {viewMode === "chart" && (
+                <button
+                  type="button"
+                  onClick={() => setShowForecast((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    showForecast
+                      ? "border-[#E7D3A3] bg-[#FEF7E6] text-[#78350F]"
+                      : "border-[#DEDBD2] bg-white text-[#475162] hover:bg-[#F6F5F1]"
+                  }`}
+                >
+                  <ArrowTrendingUpIcon className="h-3.5 w-3.5" />
+                  未來 4 季預測：{showForecast ? "開啟" : "關閉"}
+                </button>
+              )}
+
+              {viewMode === "map" && (
+                <div className="flex rounded-lg border border-[#DEDBD2] bg-[#F6F5F1] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setMapMode("price")}
+                    className={`rounded-md px-3 py-1 text-xs font-bold transition-colors ${
+                      mapMode === "price"
+                        ? "bg-[#0F4C5C] text-white"
+                        : "text-[#3F4959] hover:text-[#141923]"
+                    }`}
+                  >
+                    價格強度 %
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMapMode("volume")}
+                    className={`rounded-md px-3 py-1 text-xs font-bold transition-colors ${
+                      mapMode === "volume"
+                        ? "bg-[#0F4C5C] text-white"
+                        : "text-[#3F4959] hover:text-[#141923]"
+                    }`}
+                  >
+                    成交熱度 %
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {viewMode === "chart" && showForecast && (
+            <div className="-mx-4 sm:-mx-6 border-b border-[#E7D3A3] bg-[#FEF7E6] px-4 sm:px-6 py-2.5 text-xs text-[#78350F] flex flex-wrap items-center justify-between gap-2">
+              {isForecastLoading ? (
+                <span className="font-semibold">統計時間序列模型運算未來 4 季區間中...</span>
+              ) : forecastData?.available ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`rounded px-2 py-0.5 text-xs font-bold ${
+                        forecastData.expected_change_pct >= 1.5
+                          ? "bg-[#ECFDF5] text-[#14532D] border border-[#BBF7D0]"
+                          : forecastData.expected_change_pct <= -1.5
+                          ? "bg-[#FEF2F2] text-[#991B1B] border border-[#FECACA]"
+                          : "bg-[#E6F1F3] text-[#0B3B48] border border-[#BFD7DC]"
+                      }`}
+                    >
+                      {forecastData.trend_direction}
+                    </span>
+                    <span className="tabular-nums">
+                      推估至 <strong>{forecastData.forecast[forecastData.forecast.length - 1]?.label}</strong>：
+                      <strong className="ml-1 text-[#141923]">
+                        {forecastData.final_predicted_price} 萬/坪
+                      </strong>
+                      （{forecastData.expected_change_pct >= 0 ? "+" : ""}
+                      {forecastData.expected_change_pct}%，僅供趨勢參考）
+                    </span>
+                  </div>
+                  <span className="text-xs font-medium text-[#78350F] tabular-nums">
+                    回測 MAPE {forecastData.backtest_mape}% · 參考近 {forecastData.training_quarters} 季
+                  </span>
+                </>
+              ) : (
+                <span>{forecastData?.reason || "歷史季度資料不足，暫無法顯示趨勢預測"}</span>
+              )}
+            </div>
+          )}
+
+          <div className="mt-3 flex-grow min-h-0">
+            {viewMode === "chart" ? (
+              trendData.length > 0 ? (
+                <ReactECharts key="trend-chart" option={getTrendOption()} style={{ height: "100%", width: "100%" }} notMerge={true} />
+              ) : (
+                <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-[#DEDBD2] bg-[#F6F5F1] p-4 text-center">
+                  <p className="text-sm font-semibold text-[#596374]">暫無篩選範圍內之走勢數據，請調整左側條件後重試。</p>
+                </div>
+              )
+            ) : isMapLoaded ? (
+              <ReactECharts
+                key={`${currentMapName}_${isMobileViewport ? "m" : "d"}`}
+                option={getMapOption()}
+                style={{ height: "100%", width: "100%" }}
+                notMerge={true}
+                lazyUpdate={false}
+              />
+            ) : mapLoadError ? (
+              <div className="flex h-full flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-[#DEDBD2] bg-[#F6F5F1] p-6 text-center">
+                <p className="text-sm font-bold text-[#141923]">{mapLoadError}</p>
+                <button
+                  type="button"
+                  onClick={() => setMapRetryKey((k) => k + 1)}
+                  className="rounded-lg bg-[#0F4C5C] px-4 py-2 text-xs font-bold text-white hover:bg-[#0B3B48] transition-colors"
+                >
+                  重新載入地圖
+                </button>
+              </div>
+            ) : (
+              <div className="flex h-full flex-col items-center justify-center rounded-lg border border-dashed border-[#DEDBD2] bg-[#F6F5F1] p-6 text-center">
+                <p className="text-sm font-bold text-[#141923]">載入 {activeFilters.city} 輕量地圖圖資中...</p>
+                <p className="mt-1 text-xs text-[#596374]">單縣市按需載入，大幅縮短手機等待時間</p>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* === 右欄：統一「行情與供給摘要面板」＋獨立收合房貸試算 === */}
+        <aside aria-label="行情統計與供給快訊" className="lg:col-span-3 min-w-0 flex flex-col gap-4">
+          {/* 簽名式統一摘要面板（零巢狀卡片、1px 暖石分隔線、等寬對齊數字） */}
+          <div className="rounded-xl border border-[#DEDBD2] bg-white overflow-hidden">
+            {/* 主指標：平均成交單價 */}
+            <div className="p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-xs font-bold tracking-wide text-[#475162]">平均成交單價</h2>
+                <span className="rounded bg-[#EFEDE7] px-2 py-0.5 text-xs font-semibold text-[#3F4959]">
+                  {activeScopeTitle}
+                </span>
+              </div>
+              <p className="mt-2 flex items-baseline gap-1.5 tabular-nums">
+                <span className="text-3xl font-bold tracking-tight text-[#141923]">
+                  {stats.avg_price?.toLocaleString() || 0}
+                </span>
+                <span className="text-sm font-semibold text-[#475162]">萬/坪</span>
+              </p>
+            </div>
+
+            {/* 2x2 實價登錄統計格線 */}
+            <div className="grid grid-cols-2 border-t border-[#ECEAE2] divide-x divide-[#ECEAE2]">
+              <div className="p-3.5 border-b border-[#ECEAE2]">
+                <p className="text-xs font-medium text-[#596374]">總成交件數</p>
+                <p className="mt-1 text-lg font-bold text-[#141923] tabular-nums">
+                  {stats.total_count?.toLocaleString() || 0} <span className="text-xs font-semibold text-[#475162]">筆</span>
+                </p>
+              </div>
+              <div className="p-3.5 border-b border-[#ECEAE2]">
+                <p className="text-xs font-medium text-[#596374]">累積成交總額</p>
+                <p className="mt-1 text-lg font-bold text-[#141923] tabular-nums">
+                  {Number(stats.total_amount_yi || 0).toLocaleString()} <span className="text-xs font-semibold text-[#475162]">億元</span>
+                </p>
+              </div>
+              <div className="p-3.5">
+                <p className="text-xs font-medium text-[#596374]">平均移轉面積</p>
+                <p className="mt-1 text-lg font-bold text-[#141923] tabular-nums">
+                  {stats.avg_pings || 0} <span className="text-xs font-semibold text-[#475162]">坪</span>
+                </p>
+              </div>
+              <div className="p-3.5">
+                <p className="text-xs font-medium text-[#596374]">平均成交屋齡</p>
+                <p className="mt-1 text-lg font-bold text-[#141923] tabular-nums">
+                  {stats.avg_age ? `${Number(stats.avg_age).toFixed(1)} 年` : "無資料"}
+                </p>
+              </div>
+            </div>
+
+            {/* NEW：官方待售新成屋量與低度使用空屋快訊（隨所選縣市／行政區與截止期同步） */}
+            <div className="border-t border-[#DEDBD2] bg-[#F6F5F1]/70">
+              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-[#ECEAE2]">
+                <h3 className="text-xs font-bold text-[#141923]">區域新成屋與空屋快訊</h3>
+                <Link
+                  to="/dashboard/risk-watch#supply-section"
+                  className="text-xs font-semibold text-[#0F4C5C] hover:underline"
+                >
+                  歷年走勢 →
+                </Link>
+              </div>
+
+              <div className="divide-y divide-[#ECEAE2] bg-white">
+                {/* 待售新成屋（按季） */}
+                <div className="px-4 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#3F4959]">待售新成屋（新建餘屋）</span>
+                    <span className="rounded bg-[#E6F1F3] px-2 py-0.5 text-xs font-semibold text-[#0B3B48] tabular-nums">
+                      {nbInfo?.period_label || "—"}
+                    </span>
+                  </div>
+                  {isSupplyLoading ? (
+                    <p className="mt-1.5 text-xs text-[#596374]">載入官方供給資料中...</p>
+                  ) : nbInfo ? (
+                    <div className="mt-1.5 flex items-baseline justify-between gap-2 tabular-nums">
+                      <p className="text-xl font-bold text-[#141923]">
+                        {nbInfo.unsold_count.toLocaleString()}{" "}
+                        <span className="text-xs font-semibold text-[#475162]">宅</span>
+                      </p>
+                      {nbInfo.qoq_pct !== null && (
+                        <span
+                          className={`text-xs font-bold ${
+                            nbInfo.qoq_pct > 0 ? "text-[#991B1B]" : nbInfo.qoq_pct < 0 ? "text-[#166534]" : "text-[#475162]"
+                          }`}
+                        >
+                          季變動 {nbInfo.qoq_pct > 0 ? `+${nbInfo.qoq_pct}%` : `${nbInfo.qoq_pct}%`}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-xs text-[#596374]">暫無該區待售新成屋紀錄</p>
+                  )}
+                </div>
+
+                {/* 低度使用（空屋，按半年） */}
+                <div className="px-4 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#3F4959]">低度使用（空屋量／率）</span>
+                    <span className="rounded bg-[#FEF7E6] px-2 py-0.5 text-xs font-semibold text-[#78350F] tabular-nums">
+                      {vcInfo?.period_label || "—"}
+                    </span>
+                  </div>
+                  {isSupplyLoading ? (
+                    <p className="mt-1.5 text-xs text-[#596374]">載入官方空屋資料中...</p>
+                  ) : vcInfo ? (
+                    <div className="mt-1.5 flex items-baseline justify-between gap-2 tabular-nums">
+                      <p className="text-xl font-bold text-[#141923]">
+                        {vcInfo.vacant_count.toLocaleString()}{" "}
+                        <span className="text-xs font-semibold text-[#475162]">宅</span>
+                      </p>
+                      <span className="text-sm font-bold text-[#92400E]">
+                        {vcInfo.vacant_rate != null ? `${vcInfo.vacant_rate}%` : "—"}
+                        {vcInfo.rate_delta_pp !== null && (
+                          <span className="ml-1 text-xs font-semibold text-[#475162]">
+                            ({vcInfo.rate_delta_pp > 0 ? `+${vcInfo.rate_delta_pp}` : vcInfo.rate_delta_pp}pp)
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-xs text-[#596374]">暫無該區空屋統計紀錄</p>
+                  )}
+                </div>
+              </div>
+
+              <p className="px-4 py-2 text-xs text-[#596374] border-t border-[#ECEAE2]">
+                來源：內政部不動產資訊平台（新成屋按季、空屋按半年）
+              </p>
+            </div>
+          </div>
+
+          {/* 獨立收合房貸試算工具 */}
+          <div className="rounded-xl border border-[#DEDBD2] bg-white p-4">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showMortgageCalc}
+              aria-label="切換顯示房貸試算工具"
+              onClick={() => setShowMortgageCalc((prev) => !prev)}
+              className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-[#E6F1F3] text-[#0F4C5C]">
+                  <CalculatorIcon className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-[#141923] leading-tight">房貸試算工具</h3>
+                  <p className="mt-0.5 text-xs text-[#596374] truncate">
+                    {showMortgageCalc ? "獨立試算（非查詢條件）" : "開啟開關即可試算月付金"}
+                  </p>
+                </div>
+              </div>
+              <span
+                aria-hidden="true"
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ${
+                  showMortgageCalc ? "bg-[#0F4C5C]" : "bg-[#C9C5B9]"
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform duration-200 ${
+                    showMortgageCalc ? "translate-x-6" : "translate-x-1"
+                  }`}
+                />
+              </span>
+            </button>
+
+            {showMortgageCalc && (
+              <div className="mt-4 pt-4 border-t border-[#ECEAE2] flex flex-col gap-3">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label htmlFor="m-unit-price" className={LABEL_CLASS}>單價 (萬/坪)</label>
+                    <input
+                      id="m-unit-price"
+                      type="number"
+                      step="0.1"
+                      className={INPUT_CLASS}
+                      value={mortgageInput.unitPrice}
+                      onChange={(e) => setMortgageInput({ ...mortgageInput, unitPrice: parseFloat(e.target.value) || 0 })}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="m-pings" className={LABEL_CLASS}>預計坪數</label>
+                    <input
+                      id="m-pings"
+                      type="number"
+                      className={INPUT_CLASS}
+                      value={mortgageInput.pings}
+                      onChange={(e) => setMortgageInput({ ...mortgageInput, pings: parseFloat(e.target.value) || 0 })}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="m-parking" className={LABEL_CLASS}>車位總價 (萬)</label>
+                  <input
+                    id="m-parking"
+                    type="number"
+                    className={INPUT_CLASS}
+                    value={mortgageInput.parkingPrice}
+                    onChange={(e) => setMortgageInput({ ...mortgageInput, parkingPrice: parseFloat(e.target.value) || 0 })}
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label htmlFor="m-down" className="text-xs font-semibold text-[#3F4959]">自備款 (萬)</label>
+                    {mortgageInput.downPayment <= minDownPaymentWan && (
+                      <span className="text-xs font-semibold text-[#991B1B] tabular-nums">
+                        最低 {Math.round(minDownPaymentWan)} 萬
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    id="m-down"
+                    type="number"
+                    className={INPUT_CLASS}
+                    value={mortgageInput.downPayment}
+                    onChange={(e) => setMortgageInput({ ...mortgageInput, downPayment: parseFloat(e.target.value) || 0 })}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label htmlFor="m-ltv" className={LABEL_CLASS}>貸款成數 (%)</label>
+                    <input
+                      id="m-ltv"
+                      type="number"
+                      disabled
+                      className={`${INPUT_CLASS} bg-[#F6F5F1] text-[#475162]`}
+                      value={loanPct.toFixed(1)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="m-rate" className={LABEL_CLASS}>年利率 (%)</label>
+                    <input
+                      id="m-rate"
+                      type="number"
+                      step="0.1"
+                      className={INPUT_CLASS}
+                      value={loanConfig.rate}
+                      onChange={(e) => setLoanConfig({ ...loanConfig, rate: parseFloat(e.target.value) || 0 })}
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-1 rounded-lg border border-[#BFD7DC] bg-[#E6F1F3] p-4 flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between border-b border-[#BFD7DC] pb-2">
+                    <span className="text-xs font-bold text-[#0B3B48]">預估房屋總價</span>
+                    <span className="text-base font-bold text-[#0B3B48] tabular-nums">
+                      {Math.round(estimatedTotalPriceWan).toLocaleString()} 萬
+                    </span>
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-[#0B3B48]">預估每月還款（30 年本息均攤）</p>
+                    <p className="mt-1 flex items-baseline gap-1 tabular-nums">
+                      <span className="text-2xl font-bold text-[#0F4C5C]">
+                        NT$ {monthlyPayment.toLocaleString()}
+                      </span>
+                      <span className="text-xs font-semibold text-[#3F4959]">元 / 月</span>
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
+      </div>
 
       {/* --- Google AdSense 廣告位（目前已註解關閉） --- */}
       {/* <AdPopupModal /> */}
       {/* <AdBanner slotName="實價登錄分析橫幅廣告位" /> */}
 
-      {/* --- 下半部：成交清單 (加入搜尋、排序、分頁) --- */}
-      <Card className="min-w-0 overflow-hidden shadow-lg border border-blue-gray-100">
-        <CardBody className="p-0">
-          <div className="bg-gray-50 p-4 sm:p-5 border-b border-gray-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4">
-            <div className="min-w-0">
-              <Typography variant="h6" color="blue-gray">最新成交紀錄明細</Typography>
-              <Typography variant="small" className="text-blue-gray-400 text-xs sm:text-sm font-medium italic">
-                {stats.total_count > detailList.length && detailList.length > 0
-                  ? `為保障瀏覽效能，明細顯示最新 ${detailList.length.toLocaleString()} 筆（上方統計與圖表仍涵蓋全部 ${stats.total_count.toLocaleString()} 筆資料）`
-                  : "顯示符合條件之所有紀錄"}
-              </Typography>
-              <Typography variant="small" className="sm:hidden mt-1 text-[11px] font-medium text-blue-500">
-                提示：表格支援左右滑動檢視完整欄位
-              </Typography>
-            </div>
-            {/* 💡 搜尋輸入框 */}
-            <div className="w-full sm:w-72">
-              <Input
-                type="text"
-                placeholder="搜尋路名或地址..."
-                containerProps={{ className: "!min-w-0" }}
-                value={searchTerm}
-                onChange={(e) => {
-                  setSearchTerm(e.target.value);
-                  setCurrentPage(1);
-                }}
-                icon={<MagnifyingGlassIcon className="h-4 w-4 text-gray-400" />}
-                className="bg-white"
-              />
-            </div>
+      {/* --- 下半部：實價登錄實際成交明細（直達查證，移除單戶估價卡讓動線更俐落） --- */}
+      <section
+        aria-label="最新成交紀錄明細"
+        className="min-w-0 rounded-xl border border-[#DEDBD2] bg-white overflow-hidden"
+      >
+        <div className="flex flex-col justify-between gap-3 border-b border-[#ECEAE2] bg-[#F6F5F1]/70 px-4 py-4 sm:flex-row sm:items-center sm:px-6">
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold text-[#141923]">最新成交紀錄明細</h2>
+            <p className="mt-0.5 text-xs text-[#475162]">
+              {stats.total_count > detailList.length && detailList.length > 0
+                ? `為保障瀏覽效能，明細載入最新 ${detailList.length.toLocaleString()} 筆（上方圖表與統計仍涵蓋全部 ${stats.total_count.toLocaleString()} 筆）`
+                : "顯示符合左側查詢條件之所有清洗後交易紀錄"}
+            </p>
+            <p className="sm:hidden mt-1 text-xs font-semibold text-[#0F4C5C]">
+              提示：表格支援左右滑動檢視完整欄位
+            </p>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[1000px] table-auto text-left">
-              <thead>
-                <tr className="bg-blue-gray-50/20">
-                  {["交易日期", "地址", "建物型態", "成交屋齡"].map((h) => (
-                    <th key={h} className="p-5 border-b border-blue-gray-100 opacity-80 text-xs font-bold text-blue-gray-600 uppercase">
-                      {h}
-                    </th>
-                  ))}
-                  {/* 💡 加入可排序表頭 */}
-                  <th
-                    className="p-5 border-b border-blue-gray-100 opacity-80 text-xs font-bold text-blue-gray-600 uppercase cursor-pointer hover:bg-gray-100/50"
+          <div className="relative w-full sm:w-72">
+            <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#596374]" />
+            <input
+              type="text"
+              aria-label="搜尋路名或地址"
+              placeholder="搜尋路名或地址..."
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="h-10 w-full rounded-lg border border-[#DEDBD2] bg-white pl-9 pr-3 text-sm text-[#141923] placeholder:text-[#596374] focus:border-[#0F4C5C] focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[960px] table-auto text-left">
+            <thead>
+              <tr className="border-b border-[#DEDBD2] bg-[#EFEDE7]/70 text-xs font-bold text-[#3F4959]">
+                <th className="px-4 py-3.5 sm:px-5">交易日期</th>
+                <th className="px-4 py-3.5 sm:px-5">地址</th>
+                <th className="px-4 py-3.5 sm:px-5">建物型態</th>
+                <th className="px-4 py-3.5 sm:px-5">成交屋齡</th>
+                <th className="px-4 py-3.5 sm:px-5">
+                  <button
+                    type="button"
                     onClick={() => handleSort("total_price")}
+                    className="inline-flex items-center gap-1 font-bold text-[#3F4959] hover:text-[#0F4C5C]"
                   >
-                    <div className="flex items-center gap-1">
-                      總價 (元)
-                      <ArrowsUpDownIcon className={`h-3 w-3 ${sortConfig.key === "total_price" ? "text-blue-500" : "text-gray-300"}`} />
-                    </div>
-                  </th>
-                  <th
-                    className="p-5 border-b border-blue-gray-100 opacity-80 text-xs font-bold text-blue-gray-600 uppercase cursor-pointer hover:bg-gray-100/50"
+                    總價 (元)
+                    <ArrowsUpDownIcon className={`h-3.5 w-3.5 ${sortConfig.key === "total_price" ? "text-[#0F4C5C]" : "text-[#596374]"}`} />
+                  </button>
+                </th>
+                <th className="px-4 py-3.5 sm:px-5">
+                  <button
+                    type="button"
                     onClick={() => handleSort("unit_price_per_ping")}
+                    className="inline-flex items-center gap-1 font-bold text-[#3F4959] hover:text-[#0F4C5C]"
                   >
-                    <div className="flex items-center gap-1">
-                      單價 (萬/坪)
-                      <ArrowsUpDownIcon className={`h-3 w-3 ${sortConfig.key === "unit_price_per_ping" ? "text-blue-500" : "text-gray-300"}`} />
-                    </div>
-                  </th>
-                  <th className="p-5 border-b border-blue-gray-100 opacity-80 text-xs font-bold text-blue-gray-600 uppercase">
-                    坪數
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {currentItems.length > 0 ? (
-                  currentItems.map((item, index) => {
-                    const isBargain = item.unit_price_per_ping && stats.avg_price && item.unit_price_per_ping < stats.avg_price * 0.7;
-                    return (
-                      <tr key={index} className={`transition-all ${isBargain ? "bg-yellow-50" : "hover:bg-blue-50/50"}`}>
-                        <td className="p-5 border-b border-blue-gray-50 text-sm font-medium">{item.transaction_western_date}</td>
-                        <td className="p-5 border-b border-blue-gray-50 text-sm font-bold flex items-center">
+                    單價 (萬/坪)
+                    <ArrowsUpDownIcon className={`h-3.5 w-3.5 ${sortConfig.key === "unit_price_per_ping" ? "text-[#0F4C5C]" : "text-[#596374]"}`} />
+                  </button>
+                </th>
+                <th className="px-4 py-3.5 sm:px-5">坪數</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#ECEAE2]">
+              {currentItems.length > 0 ? (
+                currentItems.map((item, index) => {
+                  const isBargain =
+                    item.unit_price_per_ping && stats.avg_price && item.unit_price_per_ping < stats.avg_price * 0.7;
+                  return (
+                    <tr
+                      key={index}
+                      className={`transition-colors ${isBargain ? "bg-[#FEF9EC]" : "hover:bg-[#F6F5F1]"}`}
+                    >
+                      <td className="px-4 py-3.5 sm:px-5 text-sm font-medium text-[#3F4959] tabular-nums whitespace-nowrap">
+                        {item.transaction_western_date}
+                      </td>
+                      <td className="px-4 py-3.5 sm:px-5 text-sm font-semibold text-[#141923]">
+                        <div className="flex items-center gap-2">
                           {isBargain && (
-                            <span className="bg-red-500 text-white text-[10px] px-2 py-0.5 rounded-full mr-2 shadow-sm">
+                            <span className="shrink-0 rounded bg-[#991B1B] px-2 py-0.5 text-xs font-bold text-white">
                               低價
                             </span>
                           )}
-                          {item.address}
-                        </td>
-                        <td className="p-5 border-b border-blue-gray-50 text-sm text-gray-600">{item.building_state}</td>
-                        {/* 💡 屋齡防呆處理 */}
-                        <td className="p-5 border-b border-blue-gray-50 text-sm text-gray-600">
-                          {item.building_age_at_transaction != null ? `${item.building_age_at_transaction} 年` : "-"}
-                        </td>
-                        <td className="p-5 border-b border-blue-gray-50 text-sm font-black text-red-600">{item.total_price?.toLocaleString()}</td>
-                        <td className="p-5 border-b border-blue-gray-50 text-sm font-black text-blue-gray-900">{item.unit_price_per_ping?.toLocaleString()}</td>
-                        <td className="p-5 border-b border-blue-gray-50 text-sm text-blue-gray-700">{item.building_pings} 坪</td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td colSpan="7" className="p-16 text-center">
-                      <Typography color="blue-gray" className="opacity-30 font-bold italic">
-                        目前查無相關交易明細，請試著調整篩選條件或搜尋字詞。
-                      </Typography>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+                          <span>{item.address}</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 sm:px-5 text-sm text-[#3F4959]">{item.building_state}</td>
+                      <td className="px-4 py-3.5 sm:px-5 text-sm text-[#3F4959] tabular-nums whitespace-nowrap">
+                        {item.building_age_at_transaction != null ? `${item.building_age_at_transaction} 年` : "—"}
+                      </td>
+                      <td className="px-4 py-3.5 sm:px-5 text-sm font-bold text-[#B91C1C] tabular-nums whitespace-nowrap">
+                        {item.total_price?.toLocaleString()}
+                      </td>
+                      <td className="px-4 py-3.5 sm:px-5 text-sm font-bold text-[#141923] tabular-nums whitespace-nowrap">
+                        {item.unit_price_per_ping?.toLocaleString()}
+                      </td>
+                      <td className="px-4 py-3.5 sm:px-5 text-sm text-[#3F4959] tabular-nums whitespace-nowrap">
+                        {item.building_pings} 坪
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr>
+                  <td colSpan="7" className="px-6 py-14 text-center">
+                    <p className="text-sm font-semibold text-[#596374]">
+                      目前查無符合條件的交易明細，請試著放寬屋齡、建物型態或搜尋關鍵字。
+                    </p>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
 
-          {/* 💡 分頁控制列 */}
-          {totalPages > 1 && (
-            <div className="p-4 flex flex-col sm:flex-row items-center justify-between gap-4 bg-white">
-              <Typography variant="small" color="blue-gray" className="font-normal">
-                顯示第 {indexOfFirstItem + 1} 至 {Math.min(indexOfLastItem, sortedData.length)} 筆，共 {sortedData.length} 筆
-              </Typography>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outlined"
-                  size="sm"
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  disabled={currentPage === 1}
-                  className="flex items-center gap-1 border-gray-300"
-                >
-                  <ChevronLeftIcon strokeWidth={2} className="h-4 w-4" /> 上一頁
-                </Button>
-                <Typography variant="small" color="blue-gray" className="font-bold px-2">
-                  {currentPage} / {totalPages}
-                </Typography>
-                <Button
-                  variant="outlined"
-                  size="sm"
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  disabled={currentPage === totalPages}
-                  className="flex items-center gap-1 border-gray-300"
-                >
-                  下一頁 <ChevronRightIcon strokeWidth={2} className="h-4 w-4" />
-                </Button>
-              </div>
+        {totalPages > 1 && (
+          <div className="flex flex-col items-center justify-between gap-3 border-t border-[#ECEAE2] bg-white px-4 py-3.5 sm:flex-row sm:px-6">
+            <p className="text-xs font-medium text-[#475162] tabular-nums">
+              顯示第 {indexOfFirstItem + 1} 至 {Math.min(indexOfLastItem, sortedData.length)} 筆，共 {sortedData.length.toLocaleString()} 筆
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#DEDBD2] bg-white px-3 py-1.5 text-xs font-semibold text-[#141923] hover:bg-[#F6F5F1] disabled:opacity-45"
+              >
+                <ChevronLeftIcon className="h-3.5 w-3.5" /> 上一頁
+              </button>
+              <span className="px-2 text-xs font-bold text-[#141923] tabular-nums">
+                {currentPage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#DEDBD2] bg-white px-3 py-1.5 text-xs font-semibold text-[#141923] hover:bg-[#F6F5F1] disabled:opacity-45"
+              >
+                下一頁 <ChevronRightIcon className="h-3.5 w-3.5" />
+              </button>
             </div>
-          )}
-        </CardBody>
-      </Card>
+          </div>
+        )}
+      </section>
     </div>
   );
 }
