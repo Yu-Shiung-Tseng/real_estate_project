@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Typography,
   Card,
@@ -18,10 +18,11 @@ import {
   ChevronRightIcon,
   ArrowsUpDownIcon,
   SparklesIcon,
+  CalculatorIcon,
 } from "@heroicons/react/24/solid";
 import { StatisticsCard, AiValuationCard } from "@/widgets/cards";
-// 待 Google AdSense 審核通過後再取消註解啟用廣告元件：
-// import { AdBanner, AdPopupModal } from "@/widgets/layout";
+// 待需要顯示廣告時再取消註解啟用：
+// import { AdPopupModal, AdBanner } from "@/widgets/layout";
 import axios from "axios";
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
@@ -31,10 +32,9 @@ const api = axios.create({
 
 const getDefaultDateRange = () => {
   const now = new Date();
-  const max = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  const twoYearsAgo = new Date(now.getFullYear() - 2, now.getMonth(), 1);
-  const min = `${twoYearsAgo.getFullYear()}-${String(twoYearsAgo.getMonth() + 1).padStart(2, "0")}`;
-  return { min, max };
+  const currentQuarterEndMonth = Math.ceil((now.getMonth() + 1) / 3) * 3;
+  const max = `${now.getFullYear()}-${String(currentQuarterEndMonth).padStart(2, "0")}`;
+  return { min: "2022-01", max };
 };
 
 const buildFilterParams = (filters) => {
@@ -70,7 +70,7 @@ export function Home() {
   const [defaultDateRange] = useState(getDefaultDateRange);
 
   // UI 表單草稿狀態（使用者調整時不直接觸發數據 API）
-  const [selectedCity, setSelectedCity] = useState("臺中市");
+  const [selectedCity, setSelectedCity] = useState("臺南市");
   const [districts, setDistricts] = useState([]);
   const [selectedDistrict, setSelectedDistrict] = useState("all");
 
@@ -78,9 +78,9 @@ export function Home() {
   const [ageRange, setAgeRange] = useState({ min: "", max: "" });
   const [dateRange, setDateRange] = useState(() => ({ ...defaultDateRange }));
 
-  // 實際生效的查詢條件（預設：臺中市、全部行政區、近 2 年資料；點擊「執行查詢」才更新）
+  // 實際生效的查詢條件（預設：臺南市、全部行政區、2022-01 至當前季度；點擊「執行查詢」才更新）
   const [activeFilters, setActiveFilters] = useState(() => ({
-    city: "臺中市",
+    city: "臺南市",
     district: "all",
     types: [],
     ageRange: { min: "", max: "" },
@@ -119,8 +119,11 @@ export function Home() {
   const [currentMapName, setCurrentMapName] = useState("");
 
   // ==========================================
-  // 3. 房貸試算連動狀態 (保留您的完美邏輯)
+  // 3. 房貸試算連動狀態（移至右欄卡片下方並預設收合）
   // ==========================================
+  const [showMortgageCalc, setShowMortgageCalc] = useState(false);
+  const mortgageCardRef = useRef(null);
+
   const [mortgageInput, setMortgageInput] = useState({
     unitPrice: 0,
     pings: 30,
@@ -359,6 +362,10 @@ export function Home() {
       parkingPrice,
       downPayment: Number((newTotal * 0.2).toFixed(1)),
     });
+    setShowMortgageCalc(true);
+    setTimeout(() => {
+      mortgageCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
   };
 
   useEffect(() => {
@@ -671,9 +678,9 @@ export function Home() {
     <div className="mt-8 flex flex-col gap-8">
       {/* 頂部三欄位佈局 */}
       <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
-        {/* === 左欄：進階篩選與房貸 === */}
+        {/* === 左欄：區域與交易條件篩選 === */}
         <div className="md:col-span-3">
-          <Card className="h-full">
+          <Card className="h-fit">
             <CardBody className="flex flex-col gap-6">
               <form onSubmit={handleSearchSubmit} className="flex flex-col gap-6">
                 <div>
@@ -758,53 +765,13 @@ export function Home() {
                   )}
                 </div>
               </form>
-
-              <hr className="my-2 border-blue-gray-50" />
-
-              {/* 房貸試算模組 */}
-              <div className="flex flex-col gap-4">
-                <Typography variant="h6" color="blue-gray">房貸試算設定</Typography>
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-3">
-                    <Input label="單價 (萬/坪)" type="number" step="0.1" containerProps={{ className: "!min-w-0" }} value={mortgageInput.unitPrice} onChange={(e) => setMortgageInput({ ...mortgageInput, unitPrice: parseFloat(e.target.value) || 0 })} />
-                    <Input label="預計坪數" type="number" containerProps={{ className: "!min-w-0" }} value={mortgageInput.pings} onChange={(e) => setMortgageInput({ ...mortgageInput, pings: parseFloat(e.target.value) || 0 })} />
-                  </div>
-                  <Input label="車位總價 (萬)" type="number" containerProps={{ className: "!min-w-0" }} value={mortgageInput.parkingPrice} onChange={(e) => setMortgageInput({ ...mortgageInput, parkingPrice: parseFloat(e.target.value) || 0 })} />
-                  <div className="relative">
-                    <Input label="自備款 (萬)" type="number" containerProps={{ className: "!min-w-0" }} value={mortgageInput.downPayment} onChange={(e) => setMortgageInput({ ...mortgageInput, downPayment: parseFloat(e.target.value) || 0 })} />
-                    {mortgageInput.downPayment <= minDownPaymentWan && (
-                      <Typography variant="small" color="red" className="absolute -bottom-5 right-0 text-[10px] font-bold">
-                        *最低自備款: {Math.round(minDownPaymentWan)} 萬
-                      </Typography>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Input label="貸款成數 (%)" type="number" disabled containerProps={{ className: "!min-w-0" }} value={loanPct.toFixed(1)} className="bg-gray-50" />
-                    <Input label="年利率 (%)" type="number" step="0.1" containerProps={{ className: "!min-w-0" }} value={loanConfig.rate} onChange={(e) => setLoanConfig({ ...loanConfig, rate: parseFloat(e.target.value) || 0 })} />
-                  </div>
-                </div>
-
-                <div className="mt-4 p-5 bg-blue-50 rounded-2xl border border-blue-100 flex flex-col gap-3 shadow-sm">
-                  <div className="flex justify-between items-center border-b border-blue-200 pb-2">
-                    <Typography variant="small" className="font-bold text-blue-800">預估房屋總價</Typography>
-                    <Typography variant="h6" color="blue">{Math.round(estimatedTotalPriceWan).toLocaleString()} 萬</Typography>
-                  </div>
-                  <div>
-                    <Typography variant="small" className="font-bold text-blue-800 mb-1">預估每月還款</Typography>
-                    <div className="flex items-baseline gap-1">
-                      <Typography variant="h3" color="blue">${monthlyPayment.toLocaleString()}</Typography>
-                      <Typography variant="small" className="text-blue-gray-500 font-bold">元</Typography>
-                    </div>
-                  </div>
-                </div>
-              </div>
             </CardBody>
           </Card>
         </div>
 
         {/* === 中欄：核心視覺化 === */}
         <div className="md:col-span-6">
-          <Card className="h-[920px]">
+          <Card className="h-[780px]">
             <CardBody className="flex flex-col h-full">
               <div className="flex flex-wrap justify-between items-start gap-3 mb-4">
                 <div>
@@ -911,13 +878,91 @@ export function Home() {
           </Card>
         </div>
 
-        {/* === 右欄：統計卡片 === */}
-        <div className="md:col-span-3 flex flex-col gap-6">
+        {/* === 右欄：統計卡片 + 可收合房貸試算工具 === */}
+        <div className="md:col-span-3 flex flex-col gap-5">
           <StatisticsCard title="平均成交單價" value={`${stats.avg_price?.toLocaleString() || 0} 萬/坪`} color="blue" icon={<CurrencyDollarIcon className="h-7 w-7 text-white" />} />
           <StatisticsCard title="總成交件數" value={`${stats.total_count?.toLocaleString() || 0} 筆`} color="green" icon={<ChartBarIcon className="h-7 w-7 text-white" />} />
           <StatisticsCard title="累積成交總額" value={`${stats.total_amount_yi || 0} 億元`} color="red" icon={<BanknotesIcon className="h-7 w-7 text-white" />} />
           <StatisticsCard title="平均移轉面積" value={`${stats.avg_pings || 0} 坪`} color="orange" icon={<HomeModernIcon className="h-7 w-7 text-white" />} />
           <StatisticsCard title="平均成交屋齡" value={stats.avg_age ? `${Number(stats.avg_age).toFixed(1)} 年` : "無資料"} color="indigo" icon={<ClockIcon className="h-7 w-7 text-white" />} />
+
+          {/* 房貸試算（獨立於查詢條件之外，透過開關展開） */}
+          <Card ref={mortgageCardRef} className="border border-blue-gray-100 shadow-sm">
+            <CardBody className="p-4">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showMortgageCalc}
+                aria-label="切換顯示房貸試算工具"
+                onClick={() => setShowMortgageCalc((prev) => !prev)}
+                className="w-full flex items-center justify-between gap-3 text-left cursor-pointer focus:outline-none"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-tr from-cyan-600 to-blue-500 text-white shadow-sm">
+                    <CalculatorIcon className="h-6 w-6" />
+                  </div>
+                  <div className="min-w-0">
+                    <Typography variant="h6" color="blue-gray" className="text-sm font-bold leading-tight">
+                      房貸試算工具
+                    </Typography>
+                    <Typography variant="small" className="text-[11px] text-blue-gray-400 font-normal truncate">
+                      {showMortgageCalc ? "已展開（獨立試算，非查詢條件）" : "開啟開關即可試算月付金"}
+                    </Typography>
+                  </div>
+                </div>
+                <span
+                  aria-hidden="true"
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ${
+                    showMortgageCalc ? "bg-blue-500" : "bg-blue-gray-200"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform duration-200 ${
+                      showMortgageCalc ? "translate-x-6" : "translate-x-1"
+                    }`}
+                  />
+                </span>
+              </button>
+
+              {showMortgageCalc && (
+                <div className="mt-4 pt-4 border-t border-blue-gray-50 flex flex-col gap-4">
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 gap-3">
+                      <Input label="單價 (萬/坪)" type="number" step="0.1" containerProps={{ className: "!min-w-0" }} value={mortgageInput.unitPrice} onChange={(e) => setMortgageInput({ ...mortgageInput, unitPrice: parseFloat(e.target.value) || 0 })} />
+                      <Input label="預計坪數" type="number" containerProps={{ className: "!min-w-0" }} value={mortgageInput.pings} onChange={(e) => setMortgageInput({ ...mortgageInput, pings: parseFloat(e.target.value) || 0 })} />
+                    </div>
+                    <Input label="車位總價 (萬)" type="number" containerProps={{ className: "!min-w-0" }} value={mortgageInput.parkingPrice} onChange={(e) => setMortgageInput({ ...mortgageInput, parkingPrice: parseFloat(e.target.value) || 0 })} />
+                    <div className="relative pb-2">
+                      <Input label="自備款 (萬)" type="number" containerProps={{ className: "!min-w-0" }} value={mortgageInput.downPayment} onChange={(e) => setMortgageInput({ ...mortgageInput, downPayment: parseFloat(e.target.value) || 0 })} />
+                      {mortgageInput.downPayment <= minDownPaymentWan && (
+                        <Typography variant="small" color="red" className="absolute -bottom-3 right-0 text-[10px] font-bold">
+                          *最低自備款: {Math.round(minDownPaymentWan)} 萬
+                        </Typography>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Input label="貸款成數 (%)" type="number" disabled containerProps={{ className: "!min-w-0" }} value={loanPct.toFixed(1)} className="bg-gray-50" />
+                      <Input label="年利率 (%)" type="number" step="0.1" containerProps={{ className: "!min-w-0" }} value={loanConfig.rate} onChange={(e) => setLoanConfig({ ...loanConfig, rate: parseFloat(e.target.value) || 0 })} />
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-blue-50 rounded-2xl border border-blue-100 flex flex-col gap-2.5 shadow-sm">
+                    <div className="flex justify-between items-center border-b border-blue-200 pb-2">
+                      <Typography variant="small" className="font-bold text-blue-800">預估房屋總價</Typography>
+                      <Typography variant="h6" color="blue">{Math.round(estimatedTotalPriceWan).toLocaleString()} 萬</Typography>
+                    </div>
+                    <div>
+                      <Typography variant="small" className="font-bold text-blue-800 mb-1">預估每月還款（30 年）</Typography>
+                      <div className="flex items-baseline gap-1">
+                        <Typography variant="h4" color="blue">${monthlyPayment.toLocaleString()}</Typography>
+                        <Typography variant="small" className="text-blue-gray-500 font-bold">元</Typography>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </CardBody>
+          </Card>
         </div>
       </div>
 
@@ -930,7 +975,7 @@ export function Home() {
         onApplyToMortgage={handleApplyAiToMortgage}
       />
 
-      {/* --- Google AdSense 廣告位（待申請通過後再取消註解啟用） --- */}
+      {/* --- Google AdSense 廣告位（目前已註解關閉） --- */}
       {/* <AdPopupModal /> */}
       {/* <AdBanner slotName="實價登錄分析橫幅廣告位" /> */}
 

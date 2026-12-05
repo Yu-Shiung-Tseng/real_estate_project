@@ -1,8 +1,9 @@
 import PropTypes from "prop-types";
 import { Link } from "react-router-dom";
 import { Typography } from "@material-tailwind/react";
+import { EnvelopeIcon } from "@heroicons/react/24/solid";
 
-export function Footer({ brandName, contactEmail }) {
+export function Footer({ brandName }) {
   const year = new Date().getFullYear();
 
   return (
@@ -12,12 +13,12 @@ export function Footer({ brandName, contactEmail }) {
         <div className="flex flex-col items-center md:items-start gap-1.5 text-center md:text-left">
           <Typography variant="small" className="font-normal text-blue-gray-700">
             &copy; {year}, made with personal interests by{" "}
-            <a
-              href={`mailto:${contactEmail}`}
+            <Link
+              to="/dashboard/about#contact"
               className="transition-colors hover:text-blue-600 font-bold"
             >
               {brandName}
-            </a>
+            </Link>
           </Typography>
           <Typography variant="small" className="text-xs text-blue-gray-500">
             資料來源：中華民國內政部實價登錄公開資料（每三個月釋出一次，本網站亦每三個月更新一次新一季資料）
@@ -27,7 +28,7 @@ export function Footer({ brandName, contactEmail }) {
           </Typography>
         </div>
 
-        {/* 右側：站內說明、政策與聯絡方式 */}
+        {/* 右側：站內說明、政策與聯絡圖示 */}
         <ul className="flex flex-wrap items-center justify-center gap-4 text-xs font-medium text-blue-gray-600">
           <li>
             <Link to="/dashboard/risk-watch" className="hover:text-blue-600 transition-colors">
@@ -50,12 +51,14 @@ export function Footer({ brandName, contactEmail }) {
             </Link>
           </li>
           <li>
-            <a
-              href={`mailto:${contactEmail}`}
-              className="hover:text-blue-600 transition-colors"
+            <Link
+              to="/dashboard/about#contact"
+              title="聯絡站長"
+              aria-label="聯絡站長"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-blue-gray-200 bg-white text-blue-gray-600 shadow-sm hover:border-blue-500 hover:bg-blue-50 hover:text-blue-600 transition-all"
             >
-              聯絡我們：{contactEmail}
-            </a>
+              <EnvelopeIcon className="h-4 w-4" />
+            </Link>
           </li>
         </ul>
       </div>
@@ -65,12 +68,10 @@ export function Footer({ brandName, contactEmail }) {
 
 Footer.defaultProps = {
   brandName: "Doban",
-  contactEmail: "a0977455870@gmail.com",
 };
 
 Footer.propTypes = {
   brandName: PropTypes.string,
-  contactEmail: PropTypes.string,
 };
 
 Footer.displayName = "/src/widgets/layout/footer.jsx";

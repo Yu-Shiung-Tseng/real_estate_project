@@ -15,7 +15,7 @@ export function AiValuationCard({
   initialDistricts = [],
   onApplyToMortgage,
 }) {
-  const [city, setCity] = useState(activeCity || "臺中市");
+  const [city, setCity] = useState(activeCity || "臺南市");
   const [districts, setDistricts] = useState(initialDistricts);
   const [isLoadingDistricts, setIsLoadingDistricts] = useState(false);
   const [districtError, setDistrictError] = useState(false);

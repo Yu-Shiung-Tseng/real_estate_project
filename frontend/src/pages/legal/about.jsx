@@ -1,5 +1,5 @@
-import React from "react";
-import { Link } from "react-router-dom";
+import React, { useEffect } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { Card, CardBody, Button } from "@material-tailwind/react";
 import {
   ArrowLeftIcon,
@@ -12,6 +12,19 @@ import {
 } from "@heroicons/react/24/solid";
 
 export function AboutPage() {
+  const { hash } = useLocation();
+
+  useEffect(() => {
+    if (hash === "#contact") {
+      const target = document.getElementById("contact");
+      if (target) {
+        setTimeout(() => {
+          target.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 80);
+      }
+    }
+  }, [hash]);
+
   return (
     <div className="mx-auto mt-6 max-w-4xl flex flex-col gap-6 font-sans">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -115,7 +128,7 @@ export function AboutPage() {
           </section>
 
           {/* 聯絡方式 */}
-          <section className="rounded-2xl border border-blue-100 bg-blue-50/50 p-5">
+          <section id="contact" className="scroll-mt-24 rounded-2xl border border-blue-100 bg-blue-50/50 p-5">
             <div className="mb-2 flex items-center gap-2 text-blue-800">
               <EnvelopeIcon className="h-5 w-5" />
               <h2 className="text-base font-bold">聯絡站長</h2>

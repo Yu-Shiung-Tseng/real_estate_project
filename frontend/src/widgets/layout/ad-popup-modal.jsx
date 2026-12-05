@@ -1,11 +1,15 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Typography, Button } from "@material-tailwind/react";
 import { XMarkIcon } from "@heroicons/react/24/solid";
 
 const POPUP_DELAY_MS = 3000;
+const AD_CLIENT_ID = "ca-pub-7081505201679474";
+// 若已於 Google AdSense 後台建立「多媒體廣告單元」，請將 10 碼 data-ad-slot 填入下方：
+const AD_SLOT_ID = "";
 
 export function AdPopupModal() {
   const [isOpen, setIsOpen] = useState(false);
+  const pushedRef = useRef(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -28,21 +32,16 @@ export function AdPopupModal() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen]);
 
-  /*
-   * Google AdSense 啟用說明：
-   * 1. 先於 frontend/index.html 取消註解並填入您的 ca-pub-XXXXXXXXXXXXXXXX。
-   * 2. 於下方廣告容器取消註解 <ins className="adsbygoogle" ... /> 並填入您的 data-ad-client 與 data-ad-slot。
-   * 3. 取消註解下方 useEffect，於彈窗開啟時觸發 AdSense 渲染廣告單元：
-   *
-   * useEffect(() => {
-   *   if (!isOpen) return;
-   *   try {
-   *     (window.adsbygoogle = window.adsbygoogle || []).push({});
-   *   } catch (err) {
-   *     console.error("AdSense render error:", err);
-   *   }
-   * }, [isOpen]);
-   */
+  // 彈窗開啟時觸發 Google AdSense 渲染廣告單元（防重複 push）
+  useEffect(() => {
+    if (!isOpen || pushedRef.current) return;
+    pushedRef.current = true;
+    try {
+      (window.adsbygoogle = window.adsbygoogle || []).push({});
+    } catch (err) {
+      console.error("AdSense render error:", err);
+    }
+  }, [isOpen]);
 
   if (!isOpen) {
     return null;
@@ -72,7 +71,7 @@ export function AdPopupModal() {
               color="blue-gray"
               className="font-semibold text-xs"
             >
-              贊助內容
+              網站維運廣告（無商業贊助，僅支付架站成本）
             </Typography>
           </div>
           <button
@@ -85,26 +84,17 @@ export function AdPopupModal() {
           </button>
         </div>
 
-        {/* 廣告內容容器 (預留給 Google AdSense <ins> 單元) */}
+        {/* Google AdSense <ins> 廣告單元容器 */}
         <div className="p-5">
-          <div className="flex min-h-[250px] w-full flex-col items-center justify-center rounded-xl border-2 border-dashed border-blue-gray-200 bg-blue-gray-50/40 p-6 text-center">
-            {/*
-              待啟用 Google AdSense 時，請移除上方提示內容並取消註解以下 <ins> 區塊：
-              <ins
-                className="adsbygoogle"
-                style={{ display: "block", width: "100%", minHeight: "250px" }}
-                data-ad-client="ca-pub-XXXXXXXXXXXXXXXX"
-                data-ad-slot="XXXXXXXXXX"
-                data-ad-format="auto"
-                data-full-width-responsive="true"
-              />
-            */}
-            <Typography variant="h6" color="blue-gray" className="mb-1 opacity-70">
-              Google AdSense 廣告版位
-            </Typography>
-            <Typography variant="small" className="text-xs text-blue-gray-400">
-              300 × 250 / Responsive Ad Unit Placeholder
-            </Typography>
+          <div className="flex min-h-[250px] w-full flex-col items-center justify-center rounded-xl border border-blue-gray-100 bg-blue-gray-50/30 p-3 text-center overflow-hidden">
+            <ins
+              className="adsbygoogle"
+              style={{ display: "block", width: "100%", minHeight: "250px" }}
+              data-ad-client={AD_CLIENT_ID}
+              {...(AD_SLOT_ID ? { "data-ad-slot": AD_SLOT_ID } : {})}
+              data-ad-format="auto"
+              data-full-width-responsive="true"
+            />
           </div>
         </div>
 
