@@ -98,61 +98,108 @@ export function RiskWatchPage() {
     setSelectedDistrict("all");
   };
 
-  // 圖表 1：各季預售屋解約趨勢
+  // 圖表 1：各季預售屋解約金額（上）與件數（下）上下雙區分離圖
   const getCancelTrendOption = () => {
     const rows = cancelData?.quarterly_trend || [];
+    const labels = rows.map((r) => r.label);
     return {
+      axisPointer: {
+        link: [{ xAxisIndex: "all" }],
+        lineStyle: { color: "#596374", width: 1, type: "dashed" },
+      },
       tooltip: {
         trigger: "axis",
         confine: true,
         backgroundColor: "#FFFFFF",
         borderColor: "#DEDBD2",
+        borderWidth: 1,
         textStyle: { color: "#141923", fontSize: 12 },
-        axisPointer: { type: "cross" },
+        axisPointer: { type: "line" },
+        formatter: (params) => {
+          if (!params || params.length === 0) return "";
+          const label = params[0].axisValue;
+          const seen = new Set();
+          let html = `<div style="font-weight:700;margin-bottom:4px;border-bottom:1px solid #ECEAE2;padding-bottom:4px;">${label}</div>`;
+          params.forEach((p) => {
+            if (!p.seriesName || seen.has(p.seriesName)) return;
+            seen.add(p.seriesName);
+            const unit = p.seriesType === "bar" ? "筆" : "億元";
+            const val = p.seriesType === "bar" ? Number(p.value).toLocaleString() : p.value;
+            html += `${p.marker} ${p.seriesName}：<span style="font-weight:700;">${val} ${unit}</span><br/>`;
+          });
+          return html;
+        },
       },
-      legend: { type: "scroll", data: ["解約件數 (筆)", "累計解約金額 (億元)"], bottom: 0, textStyle: { color: "#3F4959", fontSize: 12 } },
-      grid: { left: "3%", right: "4%", bottom: "14%", containLabel: true },
-      xAxis: {
-        type: "category",
-        data: rows.map((r) => r.label),
-        axisLine: { lineStyle: { color: "#DEDBD2" } },
-        axisLabel: { color: "#475162", fontSize: 11 },
+      legend: {
+        type: "scroll",
+        data: ["累計解約金額 (億元)", "解約件數 (筆)"],
+        bottom: 0,
+        itemGap: 16,
+        textStyle: { color: "#3F4959", fontSize: 12 },
       },
+      grid: [
+        { left: 54, right: 16, top: 30, height: "38%" },
+        { left: 54, right: 16, top: "59%", height: "25%" },
+      ],
+      xAxis: [
+        {
+          type: "category",
+          gridIndex: 0,
+          data: labels,
+          axisLine: { lineStyle: { color: "#DEDBD2" } },
+          axisTick: { show: false },
+          axisLabel: { show: false },
+        },
+        {
+          type: "category",
+          gridIndex: 1,
+          data: labels,
+          axisLine: { lineStyle: { color: "#DEDBD2" } },
+          axisLabel: { color: "#475162", fontSize: 11 },
+          axisPointer: { type: "shadow" },
+        },
+      ],
       yAxis: [
         {
           type: "value",
-          name: "件數 (筆)",
-          nameTextStyle: { color: "#475162", fontSize: 11 },
-          axisLabel: { color: "#475162", fontSize: 11 },
+          gridIndex: 0,
+          name: "金額 (億)",
+          splitNumber: 3,
+          nameTextStyle: { color: "#78350F", fontSize: 11, padding: [0, 0, 4, 0] },
+          axisLabel: { color: "#475162", fontSize: 11, formatter: "{value}億" },
           splitLine: { lineStyle: { color: "#ECEAE2" } },
         },
         {
           type: "value",
-          name: "金額 (億)",
-          splitNumber: 4,
-          nameTextStyle: { color: "#596374", fontSize: 11 },
-          axisLabel: { color: "#596374", fontSize: 11, formatter: "{value}億" },
-          splitLine: { show: false },
+          gridIndex: 1,
+          name: "件數 (筆)",
+          splitNumber: 2,
+          nameTextStyle: { color: "#991B1B", fontSize: 11, padding: [0, 0, 2, 0] },
+          axisLabel: { color: "#475162", fontSize: 11 },
+          splitLine: { lineStyle: { color: "#F3F1EB" } },
         },
       ],
       series: [
         {
-          name: "解約件數 (筆)",
-          type: "bar",
-          yAxisIndex: 0,
-          data: rows.map((r) => r.count),
-          barMaxWidth: 28,
-          itemStyle: { color: "#B91C1C", borderRadius: [4, 4, 0, 0] },
-        },
-        {
           name: "累計解約金額 (億元)",
           type: "line",
-          yAxisIndex: 1,
+          xAxisIndex: 0,
+          yAxisIndex: 0,
           data: rows.map((r) => r.total_amount_yi),
           smooth: true,
           symbolSize: 6,
-          lineStyle: { width: 2.8, color: "#9A5B13" },
+          lineStyle: { width: 2.6, color: "#9A5B13" },
           itemStyle: { color: "#9A5B13" },
+          areaStyle: { color: "rgba(154, 91, 19, 0.10)" },
+        },
+        {
+          name: "解約件數 (筆)",
+          type: "bar",
+          xAxisIndex: 1,
+          yAxisIndex: 1,
+          data: rows.map((r) => r.count),
+          barMaxWidth: 26,
+          itemStyle: { color: "#B91C1C", borderRadius: [3, 3, 0, 0] },
         },
       ],
     };
@@ -494,12 +541,12 @@ export function RiskWatchPage() {
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 min-w-0">
           <div className="lg:col-span-7 min-w-0 rounded-xl border border-[#DEDBD2] bg-white p-4 sm:p-5">
             <h3 className="text-[15px] font-bold text-[#141923]">
-              各季預售屋解約件數與金額走勢（依解約日期統計）
+              各季預售屋解約金額與件數走勢（依解約日期統計）
             </h3>
             <p className="mt-0.5 text-xs text-[#596374] mb-3">
-              可觀察民國 113 年 Q3 信用管制上路前後之解約波峰變化
+              上方為各季累計解約金額、下方為各季解約件數，可清楚對照 113 年 Q3 信用管制前後波峰
             </p>
-            <div className="h-[280px] sm:h-[330px]">
+            <div className="h-[340px] sm:h-[400px]">
               {cancelData?.quarterly_trend?.length > 0 ? (
                 <ReactECharts option={getCancelTrendOption()} style={{ height: "100%", width: "100%" }} notMerge={true} />
               ) : (
@@ -515,7 +562,7 @@ export function RiskWatchPage() {
               {selectedCity === "all" ? "各縣市預售屋解約熱區 Top 12" : `${selectedCity} 各行政區解約排行 Top 12`}
             </h3>
             <p className="mt-0.5 text-xs text-[#596374] mb-3">依實價登錄累計公開解約件數排序</p>
-            <div className="h-[280px] sm:h-[330px]">
+            <div className="h-[340px] sm:h-[400px]">
               {cancelData?.area_ranking?.length > 0 ? (
                 <ReactECharts option={getAreaRankingOption()} style={{ height: "100%", width: "100%" }} notMerge={true} />
               ) : (
