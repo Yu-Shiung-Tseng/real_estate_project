@@ -3,11 +3,49 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --ground: #f6f5f1;
+    --surface: #ffffff;
+    --surface-subtle: #efede7;
+    --border-hairline: #dedbd2;
+    --border-soft: #eceae2;
+    --ink-primary: #141923;
+    --ink-secondary: #3f4959;
+    --ink-muted: #596374;
+    --brand: #0f4c5c;
+    --brand-hover: #0b3b48;
+  }
+
   html,
   body {
+    background-color: var(--ground);
+    color: var(--ink-primary);
     font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", Roboto, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    caret-color: var(--brand);
   }
+
+  ::selection {
+    background-color: #0f4c5c;
+    color: #ffffff;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    outline: 2px solid #0f4c5c;
+    outline-offset: 2px;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #c8c4b8 transparent;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }

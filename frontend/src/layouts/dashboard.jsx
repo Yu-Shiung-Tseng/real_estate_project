@@ -4,30 +4,30 @@ import routes from "@/routes";
 
 export function Dashboard() {
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-blue-gray-50/50">
-      {/* ⚠️ 需求 1：已將左側 <Sidenav /> 完全移除 */}
-
-      {/* ⚠️ 修正：將原先移開側邊欄用的 xl:ml-80 拔除，使其回復為全畫面寬度 */}
-      <div className="px-3 py-3 sm:p-4 min-h-screen flex flex-col justify-between min-w-0">
-        <div className="min-w-0">
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#F6F5F1] text-[#141923]">
+      <header className="sticky top-0 z-30 border-b border-[#DEDBD2] bg-[#FFFFFF]/95 backdrop-blur-sm">
+        <div className="mx-auto max-w-[1600px] px-3 sm:px-6">
           <DashboardNavbar />
-          <div className="mt-3 sm:mt-4 min-w-0">
-            <Routes>
-              {routes.map(
-                ({ layout, pages }) =>
-                  layout === "dashboard" &&
-                  pages.map(({ path, element }) => (
-                    <Route exact path={path} element={element} />
-                  ))
-              )}
-            </Routes>
-          </div>
         </div>
-        <div className="text-blue-gray-600 mt-12">
+      </header>
+
+      <div className="mx-auto flex min-h-[calc(100vh-64px)] max-w-[1600px] flex-col justify-between px-3 py-4 sm:px-6 sm:py-6 min-w-0">
+        <main className="min-w-0">
+          <Routes>
+            {routes.map(
+              ({ layout, pages }) =>
+                layout === "dashboard" &&
+                pages.map(({ path, element }) => (
+                  <Route key={path} exact path={path} element={element} />
+                ))
+            )}
+          </Routes>
+        </main>
+
+        <div className="mt-12">
           <Footer />
         </div>
       </div>
-
     </div>
   );
 }
