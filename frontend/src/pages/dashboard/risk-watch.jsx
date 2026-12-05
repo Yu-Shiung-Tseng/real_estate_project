@@ -137,7 +137,7 @@ export function RiskWatchPage() {
           return `<b>${raw.area_name}</b><br/>解約件數：<b>${raw.count} 筆</b><br/>涉及建案：${raw.projects} 個<br/>累計金額：${raw.total_amount_yi} 億元`;
         },
       },
-      grid: { left: "3%", right: "8%", top: "4%", bottom: "4%", containLabel: true },
+      grid: { left: "3%", right: "18%", top: "4%", bottom: "4%", containLabel: true },
       xAxis: { type: "value", splitLine: { lineStyle: { color: "#f1f5f9" } } },
       yAxis: { type: "category", data: rows.map((r) => r.area_name) },
       series: [
@@ -159,7 +159,7 @@ export function RiskWatchPage() {
     const rows = pressureData?.quarterly_trend || [];
     return {
       tooltip: { trigger: "axis", axisPointer: { type: "cross" } },
-      legend: { data: ["屋齡 3~5 年成交量 (筆)", "佔成屋市場比率 (%)"], bottom: 0 },
+      legend: { type: "scroll", data: ["屋齡 3~5 年成交量 (筆)", "佔成屋市場比率 (%)"], bottom: 0 },
       grid: { left: "3%", right: "4%", bottom: "14%", containLabel: true },
       xAxis: { type: "category", data: rows.map((r) => r.label) },
       yAxis: [
@@ -216,7 +216,7 @@ export function RiskWatchPage() {
   const pagedRecent = recentList.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
   return (
-    <div className="mt-6 flex flex-col gap-7 font-sans">
+    <div className="mt-4 sm:mt-6 flex flex-col gap-6 sm:gap-7 font-sans min-w-0">
       {/* 頂部標題與縣市切換列 */}
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
         <div>
@@ -338,16 +338,16 @@ export function RiskWatchPage() {
         </div>
 
         {/* 雙圖表：季度解約走勢 + 地區排行 */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <Card className="lg:col-span-7 border border-slate-100 shadow-sm">
-            <CardBody className="p-5">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 min-w-0">
+          <Card className="lg:col-span-7 min-w-0 border border-slate-100 shadow-sm">
+            <CardBody className="p-4 sm:p-5">
               <h3 className="text-base font-bold text-slate-800 mb-1">
                 各季預售屋解約件數與金額走勢（依解約日期統計）
               </h3>
               <p className="text-xs text-slate-400 mb-4">
                 可觀察民國 113 年 Q3 信用管制上路前後之解約波峰變化
               </p>
-              <div className="h-[340px]">
+              <div className="h-[280px] sm:h-[340px]">
                 {cancelData?.quarterly_trend?.length > 0 ? (
                   <ReactECharts option={getCancelTrendOption()} style={{ height: "100%", width: "100%" }} notMerge={true} />
                 ) : (
@@ -359,13 +359,13 @@ export function RiskWatchPage() {
             </CardBody>
           </Card>
 
-          <Card className="lg:col-span-5 border border-slate-100 shadow-sm">
-            <CardBody className="p-5">
+          <Card className="lg:col-span-5 min-w-0 border border-slate-100 shadow-sm">
+            <CardBody className="p-4 sm:p-5">
               <h3 className="text-base font-bold text-slate-800 mb-1">
                 {selectedCity === "all" ? "各縣市預售屋解約熱區 Top 12" : `${selectedCity} 各行政區解約排行 Top 12`}
               </h3>
               <p className="text-xs text-slate-400 mb-4">依實價登錄累計公開解約件數排序</p>
-              <div className="h-[340px]">
+              <div className="h-[280px] sm:h-[340px]">
                 {cancelData?.area_ranking?.length > 0 ? (
                   <ReactECharts option={getAreaRankingOption()} style={{ height: "100%", width: "100%" }} notMerge={true} />
                 ) : (
@@ -379,8 +379,8 @@ export function RiskWatchPage() {
         </div>
 
         {/* 高解約建案 Top 15 + 最新解約明細 */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <Card className="lg:col-span-5 border border-slate-100 shadow-sm overflow-hidden">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 min-w-0">
+          <Card className="lg:col-span-5 min-w-0 border border-slate-100 shadow-sm overflow-hidden">
             <CardBody className="p-0">
               <div className="border-b border-slate-100 bg-slate-50/70 px-5 py-4">
                 <h3 className="text-base font-bold text-slate-800">解約件數較多之預售建案（Top 15）</h3>
@@ -427,7 +427,7 @@ export function RiskWatchPage() {
             </CardBody>
           </Card>
 
-          <Card className="lg:col-span-7 border border-slate-100 shadow-sm overflow-hidden">
+          <Card className="lg:col-span-7 min-w-0 border border-slate-100 shadow-sm overflow-hidden">
             <CardBody className="p-0">
               <div className="border-b border-slate-100 bg-slate-50/70 px-5 py-4 flex flex-col sm:flex-row justify-between sm:items-center gap-3">
                 <div>
@@ -591,16 +591,16 @@ export function RiskWatchPage() {
           </Card>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <Card className="lg:col-span-6 border border-slate-100 shadow-sm">
-            <CardBody className="p-5">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 min-w-0">
+          <Card className="lg:col-span-6 min-w-0 border border-slate-100 shadow-sm">
+            <CardBody className="p-4 sm:p-5">
               <h3 className="text-base font-bold text-slate-800 mb-1">
                 屋齡 3～5 年新成屋季轉手量與市佔趨勢（民國 111 年迄今）
               </h3>
               <p className="text-xs text-slate-400 mb-4">
                 若比率明顯走升，常反映大量交屋區進入寬限期屆滿或獲利了結拋售期
               </p>
-              <div className="h-[340px]">
+              <div className="h-[280px] sm:h-[340px]">
                 {pressureData?.quarterly_trend?.length > 0 ? (
                   <ReactECharts option={getPressureTrendOption()} style={{ height: "100%", width: "100%" }} notMerge={true} />
                 ) : (
@@ -612,7 +612,7 @@ export function RiskWatchPage() {
             </CardBody>
           </Card>
 
-          <Card className="lg:col-span-6 border border-slate-100 shadow-sm overflow-hidden">
+          <Card className="lg:col-span-6 min-w-0 border border-slate-100 shadow-sm overflow-hidden">
             <CardBody className="p-0">
               <div className="border-b border-slate-100 bg-slate-50/70 px-5 py-4">
                 <h3 className="text-base font-bold text-slate-800">

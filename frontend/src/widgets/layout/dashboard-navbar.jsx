@@ -28,14 +28,14 @@ export function DashboardNavbar() {
           </Typography>
         </Link>
 
-        <nav aria-label="主導覽列" className="flex flex-wrap items-center gap-2">
+        <nav aria-label="主導覽列" className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {NAV_LINKS.map((item) => {
             const isActive = pathname === item.to;
             return (
               <Link
                 key={item.to}
                 to={item.to}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                className={`whitespace-nowrap rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-bold transition-all ${
                   isActive
                     ? "bg-blue-500 text-white shadow-sm"
                     : "text-blue-gray-600 hover:bg-blue-gray-100/70 hover:text-blue-gray-900"

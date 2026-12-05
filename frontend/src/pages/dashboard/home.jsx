@@ -30,6 +30,31 @@ const api = axios.create({
   baseURL: API_BASE_URL,
 });
 
+const CITY_MAP_SLUGS = {
+  基隆市: "keelung",
+  台北市: "taipei",
+  新北市: "new_taipei",
+  桃園市: "taoyuan",
+  新竹市: "hsinchu_city",
+  新竹縣: "hsinchu_county",
+  苗栗縣: "miaoli",
+  台中市: "taichung",
+  彰化縣: "changhua",
+  南投縣: "nantou",
+  雲林縣: "yunlin",
+  嘉義市: "chiayi_city",
+  嘉義縣: "chiayi_county",
+  台南市: "tainan",
+  高雄市: "kaohsiung",
+  屏東縣: "pingtung",
+  宜蘭縣: "yilan",
+  花蓮縣: "hualien",
+  台東縣: "taitung",
+  澎湖縣: "penghu",
+  金門縣: "kinmen",
+  連江縣: "lienchiang",
+};
+
 const getDefaultDateRange = () => {
   const now = new Date();
   const currentQuarterEndMonth = Math.ceil((now.getMonth() + 1) / 3) * 3;
@@ -88,7 +113,12 @@ export function Home() {
   }));
   const [isSearching, setIsSearching] = useState(false);
 
-  const [baseGeoJson, setBaseGeoJson] = useState(null);
+  const loadedMapsRef = useRef({});
+  const [mapLoadError, setMapLoadError] = useState("");
+  const [mapRetryKey, setMapRetryKey] = useState(0);
+  const [isMobileViewport, setIsMobileViewport] = useState(
+    () => typeof window !== "undefined" && window.innerWidth < 640
+  );
 
   // ==========================================
   // 2. 數據狀態與進階列表狀態 (新增搜尋、排序、分頁)
@@ -188,42 +218,61 @@ export function Home() {
   // 4. 初始化與副作用 (Side Effects)
   // ==========================================
   useEffect(() => {
-    fetch("/data/taiwan_townships.json")
-      .then((res) => res.json())
-      .then((geoJson) => {
-        const processedFeatures = geoJson.features.map((feature) => {
-          const countyRaw = feature.properties.county || "";
-          const townRaw = feature.properties.town || "";
-          const county = countyRaw.replace(/臺/g, "台").trim();
-          const town = townRaw.replace(/臺/g, "台").trim();
-          const fullIdentity = `${county}${town}`;
-          return {
-            ...feature,
-            properties: {
-              ...feature.properties,
-              full_identity: fullIdentity,
-              std_county: county,
-              std_town: town,
-            },
-          };
-        });
-        setBaseGeoJson({ ...geoJson, features: processedFeatures });
-      })
-      .catch((err) => console.error("GeoJSON 載入失敗:", err));
+    const handleResize = () => {
+      setIsMobileViewport(window.innerWidth < 640);
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
   }, []);
 
+  // 按需載入單一縣市簡化地圖圖資（僅 4~65 KB，大幅加速手機載入並省頻寬）
   useEffect(() => {
-    if (!baseGeoJson || !activeFilters.city) return;
-    const stdCity = activeFilters.city.replace(/臺/g, "台");
-    const cityFeatures = baseGeoJson.features.filter((f) => f.properties.std_county === stdCity);
-    if (cityFeatures.length === 0) return;
+    if (viewMode !== "map" || !activeFilters.city) return;
 
-    const mapName = `map_${stdCity}_${Date.now()}`;
-    const cityGeoJson = { type: "FeatureCollection", features: cityFeatures };
-    echarts.registerMap(mapName, cityGeoJson);
-    setCurrentMapName(mapName);
-    setIsMapLoaded(true);
-  }, [baseGeoJson, activeFilters.city]);
+    const stdCity = activeFilters.city.replace(/臺/g, "台").trim();
+    const cachedMapName = loadedMapsRef.current[stdCity];
+    if (cachedMapName) {
+      setCurrentMapName(cachedMapName);
+      setMapLoadError("");
+      setIsMapLoaded(true);
+      return;
+    }
+
+    const slug = CITY_MAP_SLUGS[stdCity];
+    if (!slug) {
+      setIsMapLoaded(false);
+      setMapLoadError(`暫無「${activeFilters.city}」地圖圖資`);
+      return;
+    }
+
+    let isCancelled = false;
+    setIsMapLoaded(false);
+    setMapLoadError("");
+
+    fetch(`/data/maps/${slug}.json`)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((cityGeoJson) => {
+        if (isCancelled) return;
+        const mapName = `map_${slug}`;
+        echarts.registerMap(mapName, cityGeoJson);
+        loadedMapsRef.current[stdCity] = mapName;
+        setCurrentMapName(mapName);
+        setIsMapLoaded(true);
+      })
+      .catch((err) => {
+        if (isCancelled) return;
+        console.error("縣市 GeoJSON 載入失敗:", err);
+        setIsMapLoaded(false);
+        setMapLoadError("地圖圖資載入失敗，請確認網路連線後點擊重試。");
+      });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [viewMode, activeFilters.city, mapRetryKey]);
 
   // ==========================================
   // A-3. 抓取熱力圖數據 (延遲載入拆分 - 3，依賴 activeFilters)
@@ -581,14 +630,15 @@ export function Home() {
         },
       },
       legend: {
+        type: "scroll",
         data: legendData,
         bottom: 0,
-        itemGap: 14,
-        textStyle: { fontSize: 12, color: "#475569" },
+        itemGap: isMobileViewport ? 10 : 14,
+        textStyle: { fontSize: isMobileViewport ? 11 : 12, color: "#475569" },
       },
       grid: [
-        { left: 56, right: 20, top: 36, height: "54%" },
-        { left: 56, right: 20, top: "71%", height: "17%" },
+        { left: isMobileViewport ? 44 : 56, right: isMobileViewport ? 12 : 20, top: 32, height: isMobileViewport ? "50%" : "54%" },
+        { left: isMobileViewport ? 44 : 56, right: isMobileViewport ? 12 : 20, top: isMobileViewport ? "69%" : "71%", height: "17%" },
       ],
       xAxis: [
         {
@@ -604,7 +654,7 @@ export function Home() {
           gridIndex: 1,
           data: allLabels,
           axisLine: { lineStyle: { color: "#cbd5e1" } },
-          axisLabel: { color: "#64748b", fontSize: 11 },
+          axisLabel: { color: "#64748b", fontSize: isMobileViewport ? 10 : 11 },
           axisPointer: { type: "shadow" },
         },
       ],
@@ -613,19 +663,19 @@ export function Home() {
           type: "value",
           gridIndex: 0,
           name: "單價 (萬/坪)",
-          nameTextStyle: { color: "#64748b", fontSize: 11, padding: [0, 0, 4, 0] },
-          axisLabel: { color: "#64748b", fontSize: 11 },
+          nameTextStyle: { color: "#64748b", fontSize: isMobileViewport ? 10 : 11, padding: [0, 0, 4, 0] },
+          axisLabel: { color: "#64748b", fontSize: isMobileViewport ? 10 : 11 },
           splitLine: { lineStyle: { color: "#f1f5f9" } },
         },
         {
           type: "value",
           gridIndex: 1,
           name: "成交量 (筆)",
-          nameTextStyle: { color: "#94a3b8", fontSize: 11, padding: [0, 0, 2, 0] },
+          nameTextStyle: { color: "#94a3b8", fontSize: isMobileViewport ? 10 : 11, padding: [0, 0, 2, 0] },
           splitNumber: 2,
           axisLabel: {
             color: "#94a3b8",
-            fontSize: 11,
+            fontSize: isMobileViewport ? 10 : 11,
             formatter: formatCompactVolume,
           },
           splitLine: { lineStyle: { color: "#f8fafc" } },
@@ -637,9 +687,11 @@ export function Home() {
 
   const getMapOption = () => {
     const isPriceMode = mapMode === "price";
+    const stdCity = (activeFilters.city || "").replace(/臺/g, "台").trim();
     return {
       tooltip: {
         trigger: "item",
+        confine: true,
         formatter: (params) => {
           if (!params.data) return `<div><b>${params.name}</b><br/>無成交資料</div>`;
           return `
@@ -653,9 +705,12 @@ export function Home() {
       visualMap: {
         min: mapMode === "price" ? 70 : 50,
         max: mapMode === "price" ? 130 : 200,
-        left: "left",
-        bottom: 20,
-        calculable: true,
+        orient: isMobileViewport ? "horizontal" : "vertical",
+        left: isMobileViewport ? "center" : "left",
+        bottom: isMobileViewport ? 6 : 20,
+        itemWidth: isMobileViewport ? 12 : 18,
+        itemHeight: isMobileViewport ? 100 : 130,
+        calculable: !isMobileViewport,
         text: ["熱", "冷"],
         inRange: { color: ["#3b82f6", "#93c5fd", "#dbeafe", "#f8fafc", "#fee2e2", "#fca5a5", "#ef4444"] },
       },
@@ -664,9 +719,17 @@ export function Home() {
           type: "map",
           map: currentMapName,
           roam: true,
-          zoom: 1.1,
+          zoom: isMobileViewport ? 1.05 : 1.15,
+          layoutCenter: isMobileViewport ? ["50%", "44%"] : ["52%", "50%"],
+          layoutSize: isMobileViewport ? "92%" : "95%",
           nameProperty: "full_identity",
-          label: { show: true, fontSize: 10, color: "#222" },
+          label: {
+            show: true,
+            fontSize: isMobileViewport ? 9 : 10,
+            color: "#1e293b",
+            formatter: (params) => (params.name || "").replace(stdCity, ""),
+          },
+          itemStyle: { borderColor: "#94a3b8", borderWidth: 0.8, areaColor: "#f1f5f9" },
           emphasis: { label: { color: "#111", fontWeight: "bold" }, itemStyle: { borderColor: "#222", borderWidth: 2 } },
           data: mapData,
         },
@@ -675,13 +738,13 @@ export function Home() {
   };
 
   return (
-    <div className="mt-8 flex flex-col gap-8">
+    <div className="mt-4 sm:mt-8 flex flex-col gap-5 sm:gap-8 min-w-0">
       {/* 頂部三欄位佈局 */}
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
+      <div className="grid grid-cols-1 gap-5 sm:gap-6 md:grid-cols-12 min-w-0">
         {/* === 左欄：區域與交易條件篩選 === */}
-        <div className="md:col-span-3">
+        <div className="md:col-span-3 min-w-0">
           <Card className="h-fit">
-            <CardBody className="flex flex-col gap-6">
+            <CardBody className="p-4 sm:p-6 flex flex-col gap-5 sm:gap-6">
               <form onSubmit={handleSearchSubmit} className="flex flex-col gap-6">
                 <div>
                   <Typography variant="h6" color="blue-gray" className="mb-4">區域搜尋</Typography>
@@ -770,24 +833,24 @@ export function Home() {
         </div>
 
         {/* === 中欄：核心視覺化 === */}
-        <div className="md:col-span-6">
-          <Card className="h-[780px]">
-            <CardBody className="flex flex-col h-full">
-              <div className="flex flex-wrap justify-between items-start gap-3 mb-4">
-                <div>
-                  <Typography variant="h5" color="blue-gray">
-                    {viewMode === "chart" ? `${activeFilters.city}${activeFilters.district === "all" ? "" : activeFilters.district} 房價強弱走勢` : "全台行政區房價熱力分佈"}
+        <div className="md:col-span-6 min-w-0">
+          <Card className="h-[540px] sm:h-[640px] md:h-[780px]">
+            <CardBody className="p-4 sm:p-6 flex flex-col h-full min-w-0">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap justify-between items-start gap-3 mb-3 sm:mb-4">
+                <div className="min-w-0">
+                  <Typography variant="h5" color="blue-gray" className="text-lg sm:text-xl leading-snug">
+                    {viewMode === "chart" ? `${activeFilters.city}${activeFilters.district === "all" ? "" : activeFilters.district} 房價強弱走勢` : `${activeFilters.city} 行政區房價熱力分佈`}
                   </Typography>
-                  <Typography variant="small" className="text-blue-gray-400 font-normal mt-1">
-                    {viewMode === "chart" ? "對照縣市大盤之相對趨勢與 AI 未來 4 季預測" : "基於最新實價登錄之區域分佈"}
+                  <Typography variant="small" className="text-xs sm:text-sm text-blue-gray-400 font-normal mt-0.5">
+                    {viewMode === "chart" ? "對照縣市大盤之相對趨勢與 AI 未來 4 季預測" : "以該縣市篩選均價為 100% 基準之區域強弱分佈"}
                   </Typography>
                 </div>
-                <div className="flex flex-col items-end gap-2">
-                  <div className="flex bg-blue-gray-100 p-1.5 rounded-xl">
-                    <button onClick={() => setViewMode("chart")} className={`px-5 py-2 text-sm font-bold rounded-lg transition-all ${viewMode === "chart" ? "bg-white shadow-md text-blue-500" : "text-gray-600 hover:text-gray-900"}`}>
+                <div className="flex flex-wrap sm:flex-col items-center sm:items-end justify-between sm:justify-start gap-2 w-full sm:w-auto">
+                  <div className="flex bg-blue-gray-100 p-1 rounded-xl">
+                    <button onClick={() => setViewMode("chart")} className={`px-4 sm:px-5 py-1.5 sm:py-2 text-xs sm:text-sm font-bold rounded-lg transition-all ${viewMode === "chart" ? "bg-white shadow-md text-blue-500" : "text-gray-600 hover:text-gray-900"}`}>
                       走勢圖
                     </button>
-                    <button onClick={() => setViewMode("map")} className={`px-5 py-2 text-sm font-bold rounded-lg transition-all ${viewMode === "map" ? "bg-white shadow-md text-blue-500" : "text-gray-600 hover:text-gray-900"}`}>
+                    <button onClick={() => setViewMode("map")} className={`px-4 sm:px-5 py-1.5 sm:py-2 text-xs sm:text-sm font-bold rounded-lg transition-all ${viewMode === "map" ? "bg-white shadow-md text-blue-500" : "text-gray-600 hover:text-gray-900"}`}>
                       熱力圖
                     </button>
                   </div>
@@ -795,7 +858,7 @@ export function Home() {
                     <button
                       type="button"
                       onClick={() => setShowForecast((prev) => !prev)}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border transition-all ${
+                      className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold rounded-lg border transition-all ${
                         showForecast
                           ? "bg-purple-50 text-purple-700 border-purple-200 shadow-sm"
                           : "bg-gray-50 text-gray-500 border-gray-200 hover:bg-gray-100"
@@ -807,10 +870,10 @@ export function Home() {
                   )}
                   {viewMode === "map" && (
                     <div className="flex bg-orange-50 p-1 rounded-lg border border-orange-100">
-                      <button onClick={() => setMapMode("price")} className={`px-3 py-1.5 text-[11px] font-bold rounded-md transition-all ${mapMode === "price" ? "bg-orange-500 text-white shadow-sm" : "text-orange-800 hover:bg-orange-100"}`}>
+                      <button onClick={() => setMapMode("price")} className={`px-2.5 sm:px-3 py-1.5 text-[11px] font-bold rounded-md transition-all ${mapMode === "price" ? "bg-orange-500 text-white shadow-sm" : "text-orange-800 hover:bg-orange-100"}`}>
                         價格強度 %
                       </button>
-                      <button onClick={() => setMapMode("volume")} className={`px-3 py-1.5 text-[11px] font-bold rounded-md transition-all ${mapMode === "volume" ? "bg-orange-500 text-white shadow-sm" : "text-orange-800 hover:bg-orange-100"}`}>
+                      <button onClick={() => setMapMode("volume")} className={`px-2.5 sm:px-3 py-1.5 text-[11px] font-bold rounded-md transition-all ${mapMode === "volume" ? "bg-orange-500 text-white shadow-sm" : "text-orange-800 hover:bg-orange-100"}`}>
                         成交熱度 %
                       </button>
                     </div>
@@ -857,20 +920,37 @@ export function Home() {
                 </div>
               )}
 
-              <div className="flex-grow">
+              <div className="flex-grow min-h-0">
                 {viewMode === "chart" ? (
                   trendData.length > 0 ? (
                     <ReactECharts key="trend-chart" option={getTrendOption()} style={{ height: "100%", width: "100%" }} notMerge={true} />
                   ) : (
-                    <div className="flex h-full items-center justify-center bg-gray-50 rounded-3xl border-2 border-dashed border-gray-200">
+                    <div className="flex h-full items-center justify-center bg-gray-50 rounded-3xl border-2 border-dashed border-gray-200 p-4 text-center">
                       <Typography color="blue-gray" className="opacity-40 font-bold">暫無篩選範圍內之走勢數據</Typography>
                     </div>
                   )
                 ) : isMapLoaded ? (
-                  <ReactECharts key={currentMapName} option={getMapOption()} style={{ height: "100%", width: "100%" }} notMerge={true} lazyUpdate={false} />
+                  <ReactECharts key={`${currentMapName}_${isMobileViewport ? "m" : "d"}`} option={getMapOption()} style={{ height: "100%", width: "100%" }} notMerge={true} lazyUpdate={false} />
+                ) : mapLoadError ? (
+                  <div className="flex h-full flex-col items-center justify-center gap-3 bg-blue-gray-50 rounded-3xl border-2 border-dashed border-blue-gray-100 p-6 text-center">
+                    <Typography color="blue-gray" className="font-bold text-base">{mapLoadError}</Typography>
+                    <Button
+                      size="sm"
+                      color="blue"
+                      onClick={() => setMapRetryKey((k) => k + 1)}
+                      className="font-bold"
+                    >
+                      重新載入地圖
+                    </Button>
+                  </div>
                 ) : (
-                  <div className="flex h-full flex-col items-center justify-center bg-blue-gray-50 rounded-3xl border-2 border-dashed border-blue-gray-100">
-                    <Typography color="blue-gray" className="font-bold text-lg mb-2">地圖圖資載入中...</Typography>
+                  <div className="flex h-full flex-col items-center justify-center bg-blue-gray-50 rounded-3xl border-2 border-dashed border-blue-gray-100 p-6 text-center">
+                    <Typography color="blue-gray" className="font-bold text-base sm:text-lg mb-1">
+                      載入 {activeFilters.city} 地圖圖資中...
+                    </Typography>
+                    <Typography variant="small" className="text-xs text-blue-gray-400">
+                      已最佳化為單縣市輕量圖資
+                    </Typography>
                   </div>
                 )}
               </div>
@@ -879,7 +959,7 @@ export function Home() {
         </div>
 
         {/* === 右欄：統計卡片 + 可收合房貸試算工具 === */}
-        <div className="md:col-span-3 flex flex-col gap-5">
+        <div className="md:col-span-3 min-w-0 flex flex-col gap-4 sm:gap-5">
           <StatisticsCard title="平均成交單價" value={`${stats.avg_price?.toLocaleString() || 0} 萬/坪`} color="blue" icon={<CurrencyDollarIcon className="h-7 w-7 text-white" />} />
           <StatisticsCard title="總成交件數" value={`${stats.total_count?.toLocaleString() || 0} 筆`} color="green" icon={<ChartBarIcon className="h-7 w-7 text-white" />} />
           <StatisticsCard title="累積成交總額" value={`${stats.total_amount_yi || 0} 億元`} color="red" icon={<BanknotesIcon className="h-7 w-7 text-white" />} />
@@ -980,15 +1060,18 @@ export function Home() {
       {/* <AdBanner slotName="實價登錄分析橫幅廣告位" /> */}
 
       {/* --- 下半部：成交清單 (加入搜尋、排序、分頁) --- */}
-      <Card className="overflow-hidden shadow-lg border border-blue-gray-100">
+      <Card className="min-w-0 overflow-hidden shadow-lg border border-blue-gray-100">
         <CardBody className="p-0">
-          <div className="bg-gray-50 p-5 border-b border-gray-200 flex flex-col sm:flex-row justify-between items-center gap-4">
-            <div>
+          <div className="bg-gray-50 p-4 sm:p-5 border-b border-gray-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4">
+            <div className="min-w-0">
               <Typography variant="h6" color="blue-gray">最新成交紀錄明細</Typography>
-              <Typography variant="small" className="text-blue-gray-400 font-medium italic">
+              <Typography variant="small" className="text-blue-gray-400 text-xs sm:text-sm font-medium italic">
                 {stats.total_count > detailList.length && detailList.length > 0
                   ? `為保障瀏覽效能，明細顯示最新 ${detailList.length.toLocaleString()} 筆（上方統計與圖表仍涵蓋全部 ${stats.total_count.toLocaleString()} 筆資料）`
                   : "顯示符合條件之所有紀錄"}
+              </Typography>
+              <Typography variant="small" className="sm:hidden mt-1 text-[11px] font-medium text-blue-500">
+                提示：表格支援左右滑動檢視完整欄位
               </Typography>
             </div>
             {/* 💡 搜尋輸入框 */}
