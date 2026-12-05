@@ -579,16 +579,54 @@ def get_presale_cancellations(city: str = "all"):
         LIMIT 100
     """
 
+    global_bounds_sql = """
+        SELECT
+            MIN(CAST(SUBSTRING(cancel_status FROM 1 FOR 3) AS INT) * 4 + ((CAST(SUBSTRING(cancel_status FROM 4 FOR 2) AS INT) - 1) / 3)) AS min_idx,
+            MAX(CAST(SUBSTRING(cancel_status FROM 1 FOR 3) AS INT) * 4 + ((CAST(SUBSTRING(cancel_status FROM 4 FOR 2) AS INT) - 1) / 3)) AS max_idx
+        FROM raw_housing_data
+        WHERE cancel_status IS NOT NULL
+          AND TRIM(cancel_status) <> ''
+          AND cancel_status ~ '^[0-9]{7}'
+    """
+
     with engine.connect() as conn:
         s_row = dict(conn.execute(text(summary_sql), params).mappings().first() or {})
-        trend_rows = [dict(r) for r in conn.execute(text(trend_sql), params).mappings().all()]
+        trend_rows_raw = [dict(r) for r in conn.execute(text(trend_sql), params).mappings().all()]
+        bounds_row = dict(conn.execute(text(global_bounds_sql)).mappings().first() or {})
         ranking_rows = [dict(r) for r in conn.execute(text(ranking_sql), params).mappings().all()]
         project_rows = [dict(r) for r in conn.execute(text(projects_sql), params).mappings().all()]
         recent_rows = [dict(r) for r in conn.execute(text(recent_sql), params).mappings().all()]
 
-    for r in trend_rows:
-        r["label"] = f"{r['cancel_year']}-Q{r['cancel_season']}"
-        r["total_amount_yi"] = float(r["total_amount_yi"] or 0)
+    # 以全台完整連續季度為基準補 0，避免特定縣市 0 筆季度被跳過導致時間軸失真
+    trend_map = {
+        (int(r["cancel_year"]), int(r["cancel_season"])): {
+            "cancel_year": int(r["cancel_year"]),
+            "cancel_season": int(r["cancel_season"]),
+            "label": f"{int(r['cancel_year'])}-Q{int(r['cancel_season'])}",
+            "count": int(r["count"] or 0),
+            "total_amount_yi": float(r["total_amount_yi"] or 0),
+        }
+        for r in trend_rows_raw
+    }
+    if trend_rows_raw and bounds_row.get("min_idx") is not None and bounds_row.get("max_idx") is not None:
+        trend_rows = []
+        for q_idx in range(int(bounds_row["min_idx"]), int(bounds_row["max_idx"]) + 1):
+            y = q_idx // 4
+            s = (q_idx % 4) + 1
+            trend_rows.append(
+                trend_map.get(
+                    (y, s),
+                    {
+                        "cancel_year": y,
+                        "cancel_season": s,
+                        "label": f"{y}-Q{s}",
+                        "count": 0,
+                        "total_amount_yi": 0.0,
+                    },
+                )
+            )
+    else:
+        trend_rows = list(trend_map.values())
 
     for r in ranking_rows:
         r["total_amount_yi"] = float(r["total_amount_yi"] or 0)
@@ -719,15 +757,44 @@ def get_grace_period_pressure(city: str = "all"):
     """
 
     with engine.connect() as conn:
-        trend_rows = [dict(r) for r in conn.execute(text(trend_sql), params).mappings().all()]
+        trend_rows_raw = [dict(r) for r in conn.execute(text(trend_sql), params).mappings().all()]
         hotspot_rows = [dict(r) for r in conn.execute(text(hotspot_sql), params).mappings().all()]
 
-    for r in trend_rows:
-        total_c = int(r["total_count"] or 0)
-        a_c = int(r["age3_5_count"] or 0)
-        r["label"] = f"{r['year']}-Q{r['season']}"
-        r["share_pct"] = round((a_c / total_c * 100.0), 2) if total_c > 0 else 0.0
-        r["age3_5_avg_price"] = float(r["age3_5_avg_price"] or 0)
+    # 確保屋齡 3~5 年轉手趨勢季度連續不跳格（缺季自動補 0）
+    if trend_rows_raw:
+        p_map = {}
+        for r in trend_rows_raw:
+            y, s = int(r["year"]), int(r["season"])
+            total_c = int(r["total_count"] or 0)
+            a_c = int(r["age3_5_count"] or 0)
+            p_map[(y, s)] = {
+                "year": y,
+                "season": s,
+                "label": f"{y}-Q{s}",
+                "total_count": total_c,
+                "age3_5_count": a_c,
+                "share_pct": round((a_c / total_c * 100.0), 2) if total_c > 0 else 0.0,
+                "age3_5_avg_price": float(r["age3_5_avg_price"] or 0),
+            }
+        min_idx = min(y * 4 + (s - 1) for (y, s) in p_map)
+        max_idx = max(y * 4 + (s - 1) for (y, s) in p_map)
+        trend_rows = [
+            p_map.get(
+                (qi // 4, (qi % 4) + 1),
+                {
+                    "year": qi // 4,
+                    "season": (qi % 4) + 1,
+                    "label": f"{qi // 4}-Q{(qi % 4) + 1}",
+                    "total_count": 0,
+                    "age3_5_count": 0,
+                    "share_pct": 0.0,
+                    "age3_5_avg_price": 0.0,
+                },
+            )
+            for qi in range(min_idx, max_idx + 1)
+        ]
+    else:
+        trend_rows = []
 
     for r in hotspot_rows:
         r["avg_price"] = float(r["avg_price"] or 0)
