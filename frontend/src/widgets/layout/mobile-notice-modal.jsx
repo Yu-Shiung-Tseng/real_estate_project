@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from "react";
-import { ComputerDesktopIcon } from "@heroicons/react/24/outline";
 
 const MOBILE_BREAKPOINT = 768;
 
@@ -27,28 +26,24 @@ export function MobileNoticeModal() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="mobile-notice-title"
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-[#141923]/60 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-[#16181D]/65 p-5"
     >
-      <div className="w-full max-w-sm rounded-xl border border-[#DEDBD2] bg-white p-6 shadow-xl text-center">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[#E6F1F3] text-[#0F4C5C]">
-          <ComputerDesktopIcon className="h-6 w-6" />
-        </div>
-
+      <div className="w-full max-w-sm border border-[#16181D] bg-[#F6F5F1] p-6 text-left">
         <p
           id="mobile-notice-title"
-          className="mb-2.5 text-lg font-bold text-[#141923]"
+          className="font-serif text-xl font-bold text-[#16181D]"
         >
           建議使用平板或桌機瀏覽
         </p>
 
-        <p className="mb-6 text-sm leading-relaxed text-[#3F4959]">
-          為求最佳大數據圖表與明細瀏覽體驗，本網站建議使用平板與桌機版解析度（螢幕寬度 768px 以上）。
+        <p className="mt-3 text-sm leading-relaxed text-[#4A5260]">
+          為求最佳大數據圖表、地圖與交易明細閱讀體驗，本網站建議使用平板或桌機解析度（螢幕寬度 768px 以上）。
         </p>
 
         <button
           type="button"
           onClick={() => setIsDismissed(true)}
-          className="w-full rounded-lg bg-[#0F4C5C] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0B3B48] transition-colors"
+          className="mt-6 w-full bg-[#0F4C5C] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0A3743] transition-colors"
         >
           仍要繼續瀏覽
         </button>

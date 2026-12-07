@@ -1,10 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Typography, Button } from "@material-tailwind/react";
-import { XMarkIcon } from "@heroicons/react/24/solid";
+import { XMarkIcon } from "@heroicons/react/24/outline";
 
 const POPUP_DELAY_MS = 3000;
 const AD_CLIENT_ID = "ca-pub-7081505201679474";
-// 若已於 Google AdSense 後台建立「多媒體廣告單元」，請將 10 碼 data-ad-slot 填入下方：
 const AD_SLOT_ID = "";
 
 export function AdPopupModal() {
@@ -12,27 +10,19 @@ export function AdPopupModal() {
   const pushedRef = useRef(false);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setIsOpen(true);
-    }, POPUP_DELAY_MS);
-
+    const timer = setTimeout(() => setIsOpen(true), POPUP_DELAY_MS);
     return () => clearTimeout(timer);
   }, []);
 
   useEffect(() => {
-    if (!isOpen) return;
-
+    if (!isOpen) return undefined;
     const handleKeyDown = (e) => {
-      if (e.key === "Escape") {
-        setIsOpen(false);
-      }
+      if (e.key === "Escape") setIsOpen(false);
     };
-
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen]);
 
-  // 彈窗開啟時觸發 Google AdSense 渲染廣告單元（防重複 push）
   useEffect(() => {
     if (!isOpen || pushedRef.current) return;
     pushedRef.current = true;
@@ -43,50 +33,36 @@ export function AdPopupModal() {
     }
   }, [isOpen]);
 
-  if (!isOpen) {
-    return null;
-  }
+  if (!isOpen) return null;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="ad-popup-label"
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-[#16181D]/55 p-4"
       onClick={() => setIsOpen(false)}
     >
       <div
-        className="relative w-full max-w-md rounded-2xl bg-white shadow-2xl border border-blue-gray-100 overflow-hidden"
+        className="relative w-full max-w-md border border-[#16181D] bg-[#F7F6F2]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 頂部標題列 */}
-        <div className="flex items-center justify-between px-5 py-3 bg-blue-gray-50/70 border-b border-blue-gray-100">
-          <div className="flex items-center gap-2">
-            <span className="rounded bg-blue-gray-200/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-gray-700">
-              AD
-            </span>
-            <Typography
-              id="ad-popup-label"
-              variant="small"
-              color="blue-gray"
-              className="font-semibold text-xs"
-            >
-              網站維運廣告（無商業贊助，僅支付架站成本）
-            </Typography>
-          </div>
+        <div className="flex items-center justify-between border-b border-[#D8D4C9] px-5 py-3">
+          <p id="ad-popup-label" className="text-xs font-semibold text-[#4A5260]">
+            網站維運廣告（無商業贊助，僅支付架站成本）
+          </p>
           <button
             type="button"
             aria-label="關閉廣告"
             onClick={() => setIsOpen(false)}
-            className="rounded-lg p-1 text-blue-gray-500 hover:bg-blue-gray-100 hover:text-blue-gray-800 transition-colors"
+            className="p-1 text-[#4A5260] hover:text-[#16181D] transition-colors"
           >
-            <XMarkIcon className="h-5 w-5" />
+            <XMarkIcon className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Google AdSense <ins> 廣告單元容器 */}
         <div className="p-5">
-          <div className="flex min-h-[250px] w-full flex-col items-center justify-center rounded-xl border border-blue-gray-100 bg-blue-gray-50/30 p-3 text-center overflow-hidden">
+          <div className="flex min-h-[250px] w-full flex-col items-center justify-center border border-[#D8D4C9] bg-white p-3 text-center overflow-hidden">
             <ins
               className="adsbygoogle"
               style={{ display: "block", width: "100%", minHeight: "250px" }}
@@ -98,17 +74,14 @@ export function AdPopupModal() {
           </div>
         </div>
 
-        {/* 底部關閉按鈕 */}
-        <div className="flex justify-end px-5 pb-5">
-          <Button
-            variant="outlined"
-            color="blue-gray"
-            size="sm"
+        <div className="flex justify-end border-t border-[#D8D4C9] px-5 py-3">
+          <button
+            type="button"
             onClick={() => setIsOpen(false)}
-            className="font-bold border-blue-gray-200 hover:bg-blue-gray-50"
+            className="border border-[#16181D] bg-white px-4 py-1.5 text-xs font-semibold text-[#16181D] hover:bg-[#16181D] hover:text-white transition-colors"
           >
             關閉廣告
-          </Button>
+          </button>
         </div>
       </div>
     </div>

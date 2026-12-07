@@ -1,39 +1,31 @@
-# DESIGN.md — 台灣房價儀表板設計系統（Editorial Civic Data Desk）
+# DESIGN.md — 台灣房價儀表板設計系統（Editorial Civic Data Desk v2.2）
 
-## Aesthetic Direction (Operate Mode)
-從公版 Material Tailwind 與紫藍漸層 AI 模板徹底脫離，轉向**台灣財經與城市統計圖冊**的克制專業感：溫潤礦物紙底色、極細暖石邊框、高對比深港青主色、等寬對齊數字（`tabular-nums`），讓 410 萬筆實登數據與官方供給指標本身成為視覺主角，而非彩色漸層方塊裝飾。
+## Aesthetic Direction (Operate + Read Modes)
+依循**國際財經報紙與編輯式資料圖冊（Editorial Design）**邏輯：放棄圓角卡片盒、側邊強調色條、懸浮陰影、膠囊標籤與泛濫線性圖標；改採開放式紙張排版，透過有意識的負空間、統一基線網格、非對稱比例（8/4、4/8、7/5）、強字號對比（`Noto Serif TC` × `Noto Sans TC`）與粗細分割線（`2px #16181D` 主章節線、`1px #D8D4C9` 次分割線）建立清晰閱讀動線。
 
-## Color Tokens (All Body Text >= 4.5:1 WCAG AA)
+## Color Tokens（嚴格 1 主色 × 1 強調色 × 中性色；全站文字皆 ≥ 4.5:1 WCAG AA）
 | Role | Hex | Usage |
 |---|---|---|
-| Ground (Canvas) | `#F6F5F1` | 全站底色（溫潤礦物白，長時間看表不刺眼） |
-| Surface (Panel) | `#FFFFFF` | 卡片、篩選面板、圖表區、明細表 |
-| Surface Subtle | `#EFEDE7` | 表頭、次要分組底色、切換器軌道 |
-| Border | `#DEDBD2` | 1px 暖灰外框與內部分隔線 |
-| Border Subtle | `#ECEAE2` | 表格橫列分隔線 |
-| Ink Primary | `#141923` | 標題、主要數值、強調文字（對比 > 15:1） |
-| Ink Secondary | `#3F4959` | 一般內文、表單標籤、次要說明（對比 > 8.5:1） |
-| Ink Muted | `#596374` | 輔助註記、Placeholder、頁尾說明（對比 >= 5.5:1） |
-| Brand Accent | `#0F4C5C` | 主按鈕、作用中導覽頁籤、區域走勢主線（白字對比 9.3:1） |
-| Brand Accent Hover | `#0B3B48` | 主按鈕懸停態 |
-| Brand Soft | `#E6F1F3` | 主色淺底標註（搭 `#0B3B48` 文字，對比 > 10:1） |
-| Benchmark / Alert | `#B91C1C` | 縣市大盤基準線、解約警示、總價強調（白底對比 6.4:1） |
-| Alert Soft | `#FEF2F2` | 警示淺底（搭 `#991B1B` 文字，對比 > 7:1） |
-| Forecast / Warning | `#9A5B13` | AI 未來 4 季預測線（取代紫藍漸層）、賣壓與空屋警示（白底對比 5.3:1） |
-| Warning Soft | `#FEF7E6` | 預測摘要條與賣壓提示底色（搭 `#78350F` 文字，對比 > 8:1） |
-| Positive / Calm | `#166534` | 低空屋／穩健狀態（白底對比 7.1:1，搭 `#ECFDF5` 底） |
+| Ground (Paper) | `#F6F5F1` | 全站開放式礦物紙底色 |
+| Surface Input | `#FFFFFF` | 表單輸入欄與表格懸停底色（平切無圓角盒、無陰影） |
+| Surface Band | `#ECEAE3` | 表頭、選中列、低價列微幅底紋 |
+| Rule Strong | `#16181D` | 2px 頁面刊頭與重大專題頂線、表頭頂線 |
+| Rule Hairline | `#D8D4C9` | 1px 欄間垂直線與區塊底線 |
+| Rule Soft | `#E5E2D9` | 1px 表格列線與內部細分隔線 |
+| Ink Primary | `#16181D` | 主標題、主指標數字、重點文字（對比 > 15:1） |
+| Ink Secondary | `#4A5260` | 內文、標籤、圖表軸標籤（對比 > 7.5:1） |
+| Ink Muted | `#616A78` | 註記、期別、來源說明（對比 > 5.1:1） |
+| **Brand Primary（唯一主色）** | `#0F4C5C` | 主按鈕、作用中底線頁籤、區域單價線、待售新成屋主色（hover `#0A3743`） |
+| **Brand Accent（唯一強調色）** | `#B5382A` | 縣市大盤基準虛線、預售解約警示、高空屋率／高讓利佔比、低價標記（深版 `#8F281D`） |
 
-## Typography & Hierarchy
-- **Font Family**: `"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif`
-- **Tabular Numerals**: 所有價格、筆數、坪數、比率與表格數值強制套用 `tabular-nums`。
-- **Scale & Semantic Outline**（嚴格禁止跳階，數值不得用 `<h4>` 標籤）:
-  - `h1`: `26px` (`text-[26px] font-bold tracking-tight text-[#141923]`) — 頁面主標題
-  - `h2`: `18px` (`text-lg font-bold text-[#141923]`) — 區塊標題（走勢圖、解約追蹤、成交明細）
-  - `h3`: `15px` (`text-[15px] font-bold text-[#141923]`) — 次級卡片與面板標題
-  - Body: `14px` (`text-sm`)；Prose 說明區塊一律限制 `max-w-[70ch]`
-  - Minimum Functional UI Text: **`12px` (`text-xs`)** — 禁止 10px 功能性標籤或按鈕文字。
+## Typography（嚴格不超過兩種字體家族）
+- **Editorial Serif**：`"Noto Serif TC", "Songti TC", serif` — 頁面 `h1`（36～38px）、專題 `h2`（22～26px）、主要頭條數字（36～46px）
+- **UI & Data Sans**：`"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif` — 正文（14～15px）、表格與輸入項、最小功能文字 `12px`（`text-xs`）
+- **Tabular Numerals**：所有價格、筆數、坪數、比率與日期強制套用 `tabular-nums`。
 
-## Structural Rules
-- **零巢狀卡片（No Nested Cards）**：卡片內不再包圓角陰影卡片，改以 `1px solid #ECEAE2` 分隔線、留白與淺底條區隔資訊層級。
-- **零 AI 味裝飾**：全面禁用紫藍／青藍漸層方塊、星星圖示（SparklesIcon）與過度發光陰影；所有圖示統一採纖細線條（`@heroicons/react/24/outline`）或低彩度實心標記。
-- **統一簽名式資訊面板（Market & Supply Ledger）**：主頁右側以單一俐落的「行情與供給總覽面板」取代 5 張零散漸層方塊卡，結合實登統計、該區官方待售新成屋／空屋快訊與獨立收合房貸試算。
+## Five Editorial Rules Enforced Across All Routes
+1. **開放式無卡片容器**：零 `rounded-xl` / `rounded-lg` 卡片盒、零側邊色條、零 `shadow-*` 懸浮陰影。
+2. **零 AI Slop**：禁用漸層、發光、玻璃擬態（`backdrop-blur`）、裝飾性幾何圖形、膠囊標籤（`rounded-full` 徽章）與純裝飾性線性圖標（僅保留搜尋、排序、分頁、收合箭頭與站長聯絡信封等功能圖示）。
+3. **非對稱構圖與張力字階**：主頁採「水平開放查詢條 → 8/4 圖表與右側帳冊 → 全寬報表」；解約與賣壓頁三章節分別採「4/8＋5/7」、「雙頭條＋7/5 互動排行」、「8/4＋全寬表」的節奏變化；關於／法務頁採「左 3～4 欄目錄題名｜右 8～9 欄 65ch 專欄」。
+4. **雙色雙字體克制系統**：移除過往綠／黃／橘／琥珀等五彩狀態標籤，圖表熱力圖色階亦收斂於深港青 `#0F4C5C` ⇄ 暖紙白 `#F6F5F1` ⇄ 磚紅 `#B5382A`。
+5. **依敘事目的獨立版式**：拒絕「標題＋副標＋四格等寬卡＋兩格等寬卡」重複套版。

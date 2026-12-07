@@ -6,6 +6,7 @@ r"""
 執行方式：
   .\.venv\Scripts\python.exe src\import_housing_supply.py
 """
+import argparse
 import csv
 import http.cookiejar
 import io
@@ -18,11 +19,14 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+import certifi
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
 load_dotenv()
-DB_URL = os.getenv("DATABASE_URL", "postgresql://admin:admin123@127.0.0.1:5433/real_estate")
+DB_URL = os.getenv("DATABASE_URL")
+if not DB_URL:
+    raise ValueError("⚠️ 環境變數 DATABASE_URL 尚未設定！請檢查 .env 檔或環境設定。")
 if "@db:5432" in DB_URL:
     try:
         socket.gethostbyname("db")
@@ -31,18 +35,20 @@ if "@db:5432" in DB_URL:
 E1040_URL = "https://pip.moi.gov.tw/Publicize/Info/E1040"
 
 
-def make_ssl_context():
-    ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
-    return ctx
+def make_ssl_context(insecure: bool = False):
+    if insecure:
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        return ctx
+    return ssl.create_default_context(cafile=certifi.where())
 
 
-def make_opener():
+def make_opener(insecure: bool = False):
     cj = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(
         urllib.request.HTTPCookieProcessor(cj),
-        urllib.request.HTTPSHandler(context=make_ssl_context()),
+        urllib.request.HTTPSHandler(context=make_ssl_context(insecure=insecure)),
     )
     opener.addheaders = [
         ("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"),
@@ -238,10 +244,18 @@ def ensure_tables(engine):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="從內政部不動產資訊平台匯入待售新成屋與空屋統計")
+    parser.add_argument(
+        "--insecure",
+        action="store_true",
+        help="僅於上游政府網站憑證鏈異常時手動略過 TLS 憑證驗證（預設啟用完整驗證）",
+    )
+    args = parser.parse_args()
+
     engine = create_engine(DB_URL, pool_pre_ping=True)
     ensure_tables(engine)
 
-    opener = make_opener()
+    opener = make_opener(insecure=args.insecure)
     token, vacant_periods_all, newbuild_periods_all, cities = get_session_metadata(opener)
     print(f"Found {len(vacant_periods_all)} vacant periods, {len(newbuild_periods_all)} newbuild quarters, {len(cities)} city codes")
 
@@ -272,7 +286,7 @@ def main():
         collected = {}
         # 每個執行緒建立獨立 cookie/token session 以避免 CSRF 衝突
         def run_batch(batch):
-            loc_op = make_opener()
+            loc_op = make_opener(insecure=args.insecure)
             loc_tok, _, _, _ = get_session_metadata(loc_op)
             out = []
             for period, code in batch:

@@ -1,9 +1,15 @@
-import psycopg2
-from sqlalchemy import create_engine, text
+import os
 import time
+import psycopg2
+from dotenv import load_dotenv
+from sqlalchemy import create_engine, text
 
-# 資料庫連線配置
-DB_URL = "postgresql://admin:admin123@db:5432/real_estate"
+load_dotenv()
+
+# 資料庫連線配置（由 .env 注入，避免硬編碼密碼）
+DB_URL = os.getenv("DATABASE_URL")
+if not DB_URL:
+    raise ValueError("⚠️ 環境變數 DATABASE_URL 尚未設定！請檢查 .env 檔或環境設定。")
 engine = create_engine(DB_URL)
 
 def run_incremental_clean(full_reclean=False, batch_size=10000, verification_limit=None):

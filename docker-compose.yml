@@ -4,14 +4,19 @@ services:
     container_name: real_estate_db
     restart: always
     environment:
-      POSTGRES_USER: admin
-      POSTGRES_PASSWORD: admin123
-      POSTGRES_DB: real_estate
+      POSTGRES_USER: ${POSTGRES_USER:?請於 .env 設定 POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?請於 .env 設定 POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:?請於 .env 設定 POSTGRES_DB}
     ports:
       # 僅綁定本機 127.0.0.1，避免同區網裝置直接存取資料庫
       - "127.0.0.1:5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
 
   backend:
     build:
@@ -20,16 +25,21 @@ services:
     container_name: real_estate_backend
     restart: always
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     ports:
       # 僅綁定本機 127.0.0.1，對外統一由 Nginx 反向代理進入
       - "127.0.0.1:8000:8000"
-    volumes:
-      - ./models:/app/models
     environment:
-      # 告訴 FastAPI 連線到這個 Docker 網路內的 db 容器
-      - DATABASE_URL=postgresql://admin:admin123@db:5432/real_estate
+      # 告訴 FastAPI 連線到這個 Docker 網路內的 db 容器（值從 .env 讀取）
+      - DATABASE_URL=${DATABASE_URL:?請於 .env 設定 DATABASE_URL}
       - PYTHONPATH=/app
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   frontend:
     build:
@@ -38,9 +48,10 @@ services:
     container_name: real_estate_frontend
     restart: always
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
-      - "80:80"
+      - "80:8080"
 
 volumes:
   postgres_data:

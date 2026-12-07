@@ -1,4 +1,5 @@
 import os
+import re
 import threading
 import time
 from collections import OrderedDict
@@ -7,10 +8,11 @@ from typing import Any, List, Optional
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
 from sqlalchemy import create_engine, text
 
-from ml_engine import ValuationModelService, forecast_quarterly_trend
+from ml_engine import forecast_quarterly_trend
+
+load_dotenv()
 
 app = FastAPI(title="台灣房價儀表板 API")
 
@@ -32,18 +34,30 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "OPTIONS"],
     allow_headers=["Content-Type"],
 )
 
-load_dotenv()
-DB_URL = os.getenv("DATABASE_URL", "postgresql://admin:admin123@localhost:5433/real_estate")
-
+DB_URL = os.getenv("DATABASE_URL")
 if not DB_URL:
     raise ValueError("⚠️ 環境變數 DATABASE_URL 尚未設定！請檢查 .env 檔或環境設定。")
 
 engine = create_engine(DB_URL, pool_pre_ping=True, pool_size=10, max_overflow=15)
-valuation_service = ValuationModelService()
+
+DATE_YM_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
+_DATE_YM_RE = re.compile(DATE_YM_PATTERN)
+
+
+def _validate_ym_date(val: Optional[str], field_name: str) -> Optional[str]:
+    if val is None or val == "":
+        return None
+    cleaned = val.strip()
+    if not _DATE_YM_RE.match(cleaned):
+        raise HTTPException(
+            status_code=422,
+            detail=f"{field_name} 格式錯誤，請使用 YYYY-MM（例如 2022-01）",
+        )
+    return cleaned
 
 
 # ==========================================
@@ -81,13 +95,10 @@ class BoundedTTLCache:
 api_cache = BoundedTTLCache(max_size=512, ttl_seconds=3600)
 
 
-class PricePredictRequest(BaseModel):
-    city: str = Field(..., min_length=1, description="縣市名稱，例如 臺中市")
-    district: Optional[str] = Field("all", description="行政區名稱或 all")
-    building_type: str = Field("住宅大樓", description="建物型態")
-    building_pings: float = Field(..., gt=0, le=500, description="建物坪數")
-    building_age: Optional[float] = Field(None, ge=0, le=100, description="屋齡（年），可為空")
-    parking_price: float = Field(0.0, ge=0, le=5000, description="車位總價（萬元）")
+@app.get("/api/health")
+def health_check():
+    """健康檢查端點（供 Docker healthcheck 與監控探測使用）"""
+    return {"status": "ok"}
 
 
 @app.get("/api/districts")
@@ -156,12 +167,14 @@ def build_filter_query(
             type_conditions.append(f"{prefix}building_state LIKE :{param_name}")
             params[param_name] = f"%{b_type}%"
         filters.append(f"({' OR '.join(type_conditions)})")
-    if min_date:
+    min_date_clean = _validate_ym_date(min_date, "min_date")
+    max_date_clean = _validate_ym_date(max_date, "max_date")
+    if min_date_clean:
         filters.append(f"{prefix}transaction_western_date >= TO_DATE(:min_date, 'YYYY-MM')")
-        params["min_date"] = min_date
-    if max_date:
+        params["min_date"] = min_date_clean
+    if max_date_clean:
         filters.append(f"{prefix}transaction_western_date < TO_DATE(:max_date, 'YYYY-MM') + INTERVAL '1 month'")
-        params["max_date"] = max_date
+        params["max_date"] = max_date_clean
 
     return " AND ".join(filters), params
 
@@ -174,8 +187,8 @@ def get_stats(
     max_price: Optional[float] = None,
     min_age: Optional[float] = None,
     max_age: Optional[float] = None,
-    min_date: Optional[str] = None,
-    max_date: Optional[str] = None,
+    min_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
+    max_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
     building_types: List[str] = Query(None),
 ):
     btypes_key = tuple(sorted(building_types)) if building_types else ()
@@ -208,8 +221,8 @@ def get_trends(
     district: Optional[str] = None,
     min_age: Optional[float] = None,
     max_age: Optional[float] = None,
-    min_date: Optional[str] = None,
-    max_date: Optional[str] = None,
+    min_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
+    max_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
     building_types: List[str] = Query(None),
 ):
     btypes_key = tuple(sorted(building_types)) if building_types else ()
@@ -273,8 +286,8 @@ def get_transactions(
     max_price: Optional[float] = None,
     min_age: Optional[float] = None,
     max_age: Optional[float] = None,
-    min_date: Optional[str] = None,
-    max_date: Optional[str] = None,
+    min_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
+    max_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
     building_types: List[str] = Query(None),
     limit: int = Query(1000, ge=1, le=2000),
 ):
@@ -284,7 +297,7 @@ def get_transactions(
     )
     params["limit"] = limit
     query = (
-        "SELECT transaction_western_date, address, building_state, total_price, "
+        "SELECT serial_number, transaction_western_date, address, building_state, total_price, "
         "unit_price_per_ping, building_pings, building_age_at_transaction "
         f"FROM housing_data_clean WHERE {where_clause} "
         "ORDER BY transaction_western_date DESC LIMIT :limit"
@@ -298,8 +311,8 @@ def get_transactions(
 def get_map_data(
     city: str = "all",
     mode: str = "price",
-    min_date: Optional[str] = None,
-    max_date: Optional[str] = None,
+    min_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
+    max_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
     min_age: Optional[float] = None,
     max_age: Optional[float] = None,
     min_price: Optional[float] = None,
@@ -332,12 +345,14 @@ def get_map_data(
     if max_age is not None:
         where_clauses.append("building_age_at_transaction <= :max_age")
         params["max_age"] = max_age
-    if min_date:
+    min_date_clean = _validate_ym_date(min_date, "min_date")
+    max_date_clean = _validate_ym_date(max_date, "max_date")
+    if min_date_clean:
         where_clauses.append("transaction_western_date >= TO_DATE(:min_date, 'YYYY-MM')")
-        params["min_date"] = min_date
-    if max_date:
+        params["min_date"] = min_date_clean
+    if max_date_clean:
         where_clauses.append("transaction_western_date < TO_DATE(:max_date, 'YYYY-MM') + INTERVAL '1 month'")
-        params["max_date"] = max_date
+        params["max_date"] = max_date_clean
     if building_types:
         type_conds = []
         for i, b_type in enumerate(building_types):
@@ -386,21 +401,15 @@ def get_map_data(
 
 
 # ==========================================
-# 3. 機器學習 API：走勢預測 + 單戶 AI 估價
+# 3. 機器學習 API：未來 1~8 季房價走勢預測
 # ==========================================
-@app.get("/api/ml/model-info")
-def get_ml_model_info():
-    """回傳目前線上 AI 估價模型的訓練資訊與驗證指標。"""
-    return valuation_service.get_info()
-
-
 @app.get("/api/ml/forecast")
 def get_price_forecast(
     city: str,
     district: Optional[str] = None,
     min_age: Optional[float] = None,
     max_age: Optional[float] = None,
-    max_date: Optional[str] = None,
+    max_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
     building_types: List[str] = Query(None),
     horizon: int = Query(4, ge=1, le=8),
 ):
@@ -458,22 +467,6 @@ def get_price_forecast(
     data = forecast_quarterly_trend(rows, horizon=horizon, use_district=use_district)
     api_cache.set(cache_key, data)
     return data
-
-
-@app.post("/api/ml/predict-price")
-def predict_property_price(payload: PricePredictRequest):
-    """使用離線訓練之 HistGradientBoosting 模型估算單戶合理單價與總價區間。"""
-    try:
-        return valuation_service.predict(
-            city=payload.city,
-            district=payload.district,
-            building_type=payload.building_type,
-            building_pings=payload.building_pings,
-            building_age=payload.building_age,
-            parking_price=payload.parking_price,
-        )
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 # ==========================================

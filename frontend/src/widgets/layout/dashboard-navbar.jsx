@@ -12,17 +12,17 @@ export function DashboardNavbar() {
   const { pathname } = useLocation();
 
   return (
-    <div className="flex flex-col justify-between gap-2.5 py-3 md:flex-row md:items-center">
-      <Link to="/dashboard/home" className="group flex items-baseline gap-2.5 min-w-0">
-        <span className="text-lg font-bold tracking-tight text-[#141923] group-hover:text-[#0F4C5C] transition-colors">
+    <div className="flex flex-col justify-between gap-2 py-3.5 md:flex-row md:items-baseline">
+      <Link to="/dashboard/home" className="group flex flex-wrap items-baseline gap-x-3 gap-y-0.5 min-w-0">
+        <span className="font-serif text-xl font-bold tracking-tight text-[#16181D] group-hover:text-[#0F4C5C] transition-colors">
           台灣房價儀表板
         </span>
-        <span className="hidden sm:inline text-xs font-medium text-[#596374]">
-          實價登錄與住宅供給視覺化平台 · 每季同步更新
+        <span className="hidden sm:inline text-xs text-[#616A78]">
+          內政部實價登錄與住宅供給觀測 · 每季同步更新
         </span>
       </Link>
 
-      <nav aria-label="主導覽列" className="flex flex-wrap items-center gap-1 sm:gap-1.5">
+      <nav aria-label="主導覽列" className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
         {NAV_LINKS.map((item) => {
           const isActive = pathname === item.to;
           return (
@@ -30,10 +30,10 @@ export function DashboardNavbar() {
               key={item.to}
               to={item.to}
               aria-current={isActive ? "page" : undefined}
-              className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+              className={`whitespace-nowrap pb-1 text-xs font-semibold transition-colors duration-150 border-b-2 ${
                 isActive
-                  ? "bg-[#0F4C5C] text-white"
-                  : "text-[#3F4959] hover:bg-[#EFEDE7] hover:text-[#141923]"
+                  ? "border-[#0F4C5C] text-[#0F4C5C]"
+                  : "border-transparent text-[#4A5260] hover:border-[#C8C4B8] hover:text-[#16181D]"
               }`}
             >
               {item.label}
