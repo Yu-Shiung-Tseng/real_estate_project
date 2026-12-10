@@ -4,34 +4,31 @@
 
 @layer base {
   :root {
-    --ground: #f6f5f1;
+    --ground: #f3f5f8;
     --surface: #ffffff;
-    --surface-band: #eceae3;
-    --rule-strong: #16181d;
-    --rule-hairline: #d8d4c9;
-    --rule-soft: #e5e2d9;
-    --ink-primary: #16181d;
-    --ink-secondary: #4a5260;
-    --ink-muted: #616a78;
-    --brand-primary: #0f4c5c;
-    --brand-primary-hover: #0a3743;
-    --brand-accent: #b5382a;
-    --brand-accent-dark: #8f281d;
+    --surface-muted: #f8fafc;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --ink: #111827;
+    --ink-secondary: #475569;
+    --ink-muted: #64748b;
+    --brand: #1d4ed8;
+    --brand-hover: #1e40af;
+    --alert: #dc2626;
   }
 
   html,
   body {
     background-color: var(--ground);
-    color: var(--ink-primary);
-    font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    color: var(--ink);
+    font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    text-rendering: optimizeLegibility;
-    caret-color: var(--brand-primary);
+    caret-color: var(--brand);
   }
 
   ::selection {
-    background-color: #0f4c5c;
+    background-color: #1d4ed8;
     color: #ffffff;
   }
 
@@ -39,13 +36,13 @@
   button:focus-visible,
   input:focus-visible,
   select:focus-visible {
-    outline: 2px solid #0f4c5c;
-    outline-offset: 2px;
+    outline: 2px solid #1d4ed8;
+    outline-offset: 1px;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: #c2beb3 transparent;
+    scrollbar-color: #cbd5e1 transparent;
   }
 }
 

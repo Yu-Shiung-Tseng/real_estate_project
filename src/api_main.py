@@ -123,6 +123,10 @@ def get_districts(city: str):
     return data
 
 
+PURE_AVG_SQL = "COALESCE(ROUND(AVG({p}unit_price_per_ping) FILTER (WHERE {p}has_unsplit_berth = FALSE), 2), ROUND(AVG({p}unit_price_per_ping), 2), 0)"
+PURE_MEDIAN_SQL = "COALESCE(ROUND((PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY {p}unit_price_per_ping) FILTER (WHERE {p}has_unsplit_berth = FALSE))::numeric, 2), ROUND((PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY {p}unit_price_per_ping))::numeric, 2), 0)"
+
+
 def build_filter_query(
     city: Optional[str],
     district: Optional[str],
@@ -133,304 +137,93 @@ def build_filter_query(
     building_types: List[str],
     min_date: Optional[str] = None,
     max_date: Optional[str] = None,
+    tx_type: str = "all",
     prefix: str = "",
+    param_prefix: str = "",
 ):
-    """統一處理過濾條件，使用精確的 city / township 欄位並善用索引"""
+    """統一處理過濾條件，支援成屋／預售分離（tx_type）與獨立參數前綴避免 CTE 碰撞"""
     filters = [
         f"{prefix}is_special_transaction = FALSE",
         f"{prefix}transaction_western_date IS NOT NULL",
     ]
     params = {}
 
-    if city:
-        filters.append(f"{prefix}city = :city")
-        params["city"] = city.strip()
-    if district and district.strip() != "all":
-        filters.append(f"{prefix}township = :district")
-        params["district"] = district.strip()
+    tx_norm = (tx_type or "all").strip().lower()
+    if tx_norm == "existing":
+        filters.append(f"{prefix}is_presale = FALSE")
+    elif tx_norm == "presale":
+        filters.append(f"{prefix}is_presale = TRUE")
+
+    if city and city.strip().lower() != "all":
+        k = f"{param_prefix}city"
+        filters.append(f"{prefix}city = :{k}")
+        params[k] = city.strip()
+    if district and district.strip().lower() != "all":
+        k = f"{param_prefix}district"
+        filters.append(f"{prefix}township = :{k}")
+        params[k] = district.strip()
     if min_price is not None:
-        filters.append(f"{prefix}unit_price_per_ping >= :min_price")
-        params["min_price"] = min_price
+        k = f"{param_prefix}min_price"
+        filters.append(f"{prefix}unit_price_per_ping >= :{k}")
+        params[k] = min_price
     if max_price is not None:
-        filters.append(f"{prefix}unit_price_per_ping <= :max_price")
-        params["max_price"] = max_price
+        k = f"{param_prefix}max_price"
+        filters.append(f"{prefix}unit_price_per_ping <= :{k}")
+        params[k] = max_price
     if min_age is not None:
-        filters.append(f"{prefix}building_age_at_transaction >= :min_age")
-        params["min_age"] = min_age
+        k = f"{param_prefix}min_age"
+        filters.append(f"{prefix}building_age_at_transaction >= :{k}")
+        params[k] = min_age
     if max_age is not None:
-        filters.append(f"{prefix}building_age_at_transaction <= :max_age")
-        params["max_age"] = max_age
+        k = f"{param_prefix}max_age"
+        filters.append(f"{prefix}building_age_at_transaction <= :{k}")
+        params[k] = max_age
     if building_types:
         type_conditions = []
         for i, b_type in enumerate(building_types):
-            param_name = f"btype_{i}"
+            param_name = f"{param_prefix}btype_{i}"
             type_conditions.append(f"{prefix}building_state LIKE :{param_name}")
             params[param_name] = f"%{b_type}%"
         filters.append(f"({' OR '.join(type_conditions)})")
     min_date_clean = _validate_ym_date(min_date, "min_date")
     max_date_clean = _validate_ym_date(max_date, "max_date")
     if min_date_clean:
-        filters.append(f"{prefix}transaction_western_date >= TO_DATE(:min_date, 'YYYY-MM')")
-        params["min_date"] = min_date_clean
+        k = f"{param_prefix}min_date"
+        filters.append(f"{prefix}transaction_western_date >= TO_DATE(:{k}, 'YYYY-MM')")
+        params[k] = min_date_clean
     if max_date_clean:
-        filters.append(f"{prefix}transaction_western_date < TO_DATE(:max_date, 'YYYY-MM') + INTERVAL '1 month'")
-        params["max_date"] = max_date_clean
+        k = f"{param_prefix}max_date"
+        filters.append(f"{prefix}transaction_western_date < TO_DATE(:{k}, 'YYYY-MM') + INTERVAL '1 month'")
+        params[k] = max_date_clean
 
     return " AND ".join(filters), params
 
 
-@app.get("/api/stats")
-def get_stats(
-    city: Optional[str] = None,
-    district: Optional[str] = None,
-    min_price: Optional[float] = None,
-    max_price: Optional[float] = None,
-    min_age: Optional[float] = None,
-    max_age: Optional[float] = None,
-    min_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
-    max_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
-    building_types: List[str] = Query(None),
-):
-    btypes_key = tuple(sorted(building_types)) if building_types else ()
-    cache_key = ("stats", city, district, min_price, max_price, min_age, max_age, min_date, max_date, btypes_key)
-    cached = api_cache.get(cache_key)
-    if cached is not None:
-        return cached
-
-    where_clause, params = build_filter_query(
-        city, district, min_price, max_price, min_age, max_age, building_types, min_date, max_date
-    )
-    query = (
-        "SELECT COUNT(*) as total_count, "
-        "COALESCE(ROUND(AVG(unit_price_per_ping), 2), 0) as avg_price, "
-        "COALESCE(ROUND(AVG(building_pings), 2), 0) as avg_pings, "
-        "COALESCE(ROUND(SUM(total_price) / 100000000, 2), 0) as total_amount_yi, "
-        "COALESCE(ROUND(AVG(building_age_at_transaction), 1), 0) as avg_age "
-        f"FROM housing_data_clean WHERE {where_clause}"
-    )
-    with engine.connect() as conn:
-        result = conn.execute(text(query), params).mappings().first()
-        data = dict(result) if result else {}
-    api_cache.set(cache_key, data)
-    return data
-
-
-@app.get("/api/trends")
-def get_trends(
+def _query_quarterly_trends(
     city: str,
-    district: Optional[str] = None,
-    min_age: Optional[float] = None,
-    max_age: Optional[float] = None,
-    min_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
-    max_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
-    building_types: List[str] = Query(None),
+    district: Optional[str],
+    min_age: Optional[float],
+    max_age: Optional[float],
+    min_date: Optional[str],
+    max_date: Optional[str],
+    building_types: List[str],
+    tx_type: str = "all",
 ):
-    btypes_key = tuple(sorted(building_types)) if building_types else ()
-    cache_key = ("trends", city, district, min_age, max_age, min_date, max_date, btypes_key)
-    cached = api_cache.get(cache_key)
-    if cached is not None:
-        return cached
-
     dist_where, dist_params = build_filter_query(
-        city, district, None, None, min_age, max_age, building_types, min_date, max_date, prefix="t."
+        city, district, None, None, min_age, max_age, building_types, min_date, max_date,
+        tx_type=tx_type, prefix="t.", param_prefix="d_",
     )
     city_where, city_params = build_filter_query(
-        city, None, None, None, min_age, max_age, building_types, min_date, max_date, prefix="c."
+        city, None, None, None, min_age, max_age, building_types, min_date, max_date,
+        tx_type=tx_type, prefix="c.", param_prefix="c_",
     )
+    avg_t = PURE_AVG_SQL.format(p="t.")
+    avg_c = PURE_AVG_SQL.format(p="c.")
     query = f"""
         WITH district_trend AS (
             SELECT
                 year, season,
-                ROUND(AVG(unit_price_per_ping), 2) as avg_price,
-                COUNT(*) as volume
-            FROM housing_data_clean t
-            WHERE {dist_where}
-              AND t.year BETWEEN 101 AND 125
-              AND t.season BETWEEN 1 AND 4
-            GROUP BY year, season
-        ),
-        city_trend AS (
-            SELECT
-                year, season,
-                ROUND(AVG(unit_price_per_ping), 2) as avg_price,
-                COUNT(*) as volume
-            FROM housing_data_clean c
-            WHERE {city_where}
-              AND c.year BETWEEN 101 AND 125
-              AND c.season BETWEEN 1 AND 4
-            GROUP BY year, season
-        )
-        SELECT
-            d.year, d.season,
-            d.avg_price as district_avg,
-            d.volume as district_volume,
-            c.avg_price as city_avg,
-            c.volume as city_volume
-        FROM district_trend d
-        JOIN city_trend c ON d.year = c.year AND d.season = c.season
-        ORDER BY d.year, d.season
-    """
-    with engine.connect() as conn:
-        all_params = {**dist_params, **city_params}
-        result = conn.execute(text(query), all_params).mappings().all()
-        data = [dict(row) for row in result]
-    api_cache.set(cache_key, data)
-    return data
-
-
-@app.get("/api/transactions")
-def get_transactions(
-    city: Optional[str] = None,
-    district: Optional[str] = None,
-    min_price: Optional[float] = None,
-    max_price: Optional[float] = None,
-    min_age: Optional[float] = None,
-    max_age: Optional[float] = None,
-    min_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
-    max_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
-    building_types: List[str] = Query(None),
-    limit: int = Query(1000, ge=1, le=2000),
-):
-    """回傳最新成交明細（加上 LIMIT 防護，避免單次請求輸出數萬筆打爆頻寬與記憶體）"""
-    where_clause, params = build_filter_query(
-        city, district, min_price, max_price, min_age, max_age, building_types, min_date, max_date
-    )
-    params["limit"] = limit
-    query = (
-        "SELECT serial_number, transaction_western_date, address, building_state, total_price, "
-        "unit_price_per_ping, building_pings, building_age_at_transaction "
-        f"FROM housing_data_clean WHERE {where_clause} "
-        "ORDER BY transaction_western_date DESC LIMIT :limit"
-    )
-    with engine.connect() as conn:
-        result = conn.execute(text(query), params).mappings().all()
-        return [dict(row) for row in result]
-
-
-@app.get("/api/map-data")
-def get_map_data(
-    city: str = "all",
-    mode: str = "price",
-    min_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
-    max_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
-    min_age: Optional[float] = None,
-    max_age: Optional[float] = None,
-    min_price: Optional[float] = None,
-    max_price: Optional[float] = None,
-    building_types: List[str] = Query(None),
-):
-    """熱力圖 API：支援全台或單一縣市，並根據篩選條件動態計算 100% 基準線。"""
-    btypes_key = tuple(sorted(building_types)) if building_types else ()
-    cache_key = ("map_data", city, mode, min_date, max_date, min_age, max_age, min_price, max_price, btypes_key)
-    cached = api_cache.get(cache_key)
-    if cached is not None:
-        return cached
-
-    where_clauses = ["township IS NOT NULL", "is_special_transaction = FALSE"]
-    params = {}
-
-    if city and city != "all":
-        where_clauses.append("city = :city")
-        params["city"] = city.strip()
-
-    if min_price is not None:
-        where_clauses.append("unit_price_per_ping >= :min_price")
-        params["min_price"] = min_price
-    if max_price is not None:
-        where_clauses.append("unit_price_per_ping <= :max_price")
-        params["max_price"] = max_price
-    if min_age is not None:
-        where_clauses.append("building_age_at_transaction >= :min_age")
-        params["min_age"] = min_age
-    if max_age is not None:
-        where_clauses.append("building_age_at_transaction <= :max_age")
-        params["max_age"] = max_age
-    min_date_clean = _validate_ym_date(min_date, "min_date")
-    max_date_clean = _validate_ym_date(max_date, "max_date")
-    if min_date_clean:
-        where_clauses.append("transaction_western_date >= TO_DATE(:min_date, 'YYYY-MM')")
-        params["min_date"] = min_date_clean
-    if max_date_clean:
-        where_clauses.append("transaction_western_date < TO_DATE(:max_date, 'YYYY-MM') + INTERVAL '1 month'")
-        params["max_date"] = max_date_clean
-    if building_types:
-        type_conds = []
-        for i, b_type in enumerate(building_types):
-            param_key = f"map_btype_{i}"
-            type_conds.append(f"building_state LIKE :{param_key}")
-            params[param_key] = f"%{b_type}%"
-        where_clauses.append(f"({' OR '.join(type_conds)})")
-
-    where_sql = " AND ".join(where_clauses)
-
-    if mode == "price":
-        value_sql = "ROUND(CAST(ds.d_avg AS numeric) / NULLIF(CAST(tb.avg_val AS numeric), 0) * 100, 2)"
-    else:
-        value_sql = "ROUND(CAST(ds.d_vol AS numeric) / NULLIF(CAST(tb.avg_vol AS numeric), 0) * 100, 2)"
-
-    query = f"""
-        WITH filtered_data AS (
-            SELECT * FROM housing_data_clean WHERE {where_sql}
-        ),
-        target_benchmark AS (
-            SELECT
-                AVG(unit_price_per_ping) as avg_val,
-                COUNT(*)::float / NULLIF(COUNT(DISTINCT (city || township)), 0) as avg_vol
-            FROM filtered_data
-        ),
-        districts_stats AS (
-            SELECT
-                (city || township) as full_name,
-                AVG(unit_price_per_ping) as d_avg,
-                COUNT(*) as d_vol
-            FROM filtered_data
-            GROUP BY city, township
-        )
-        SELECT
-            TRIM(REPLACE(full_name, '臺', '台')) as name,
-            {value_sql} as value,
-            ds.d_vol as actual_count
-        FROM districts_stats ds CROSS JOIN target_benchmark tb
-    """
-
-    with engine.connect() as conn:
-        result = conn.execute(text(query), params).mappings().all()
-        data = [dict(row) for row in result]
-    api_cache.set(cache_key, data)
-    return data
-
-
-# ==========================================
-# 3. 機器學習 API：未來 1~8 季房價走勢預測
-# ==========================================
-@app.get("/api/ml/forecast")
-def get_price_forecast(
-    city: str,
-    district: Optional[str] = None,
-    min_age: Optional[float] = None,
-    max_age: Optional[float] = None,
-    max_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
-    building_types: List[str] = Query(None),
-    horizon: int = Query(4, ge=1, le=8),
-):
-    """依據歷史季度實價登錄走勢，預測未來 1~8 季單價走勢與 80% 信心區間。"""
-    btypes_key = tuple(sorted(building_types)) if building_types else ()
-    cache_key = ("ml_forecast", city, district, min_age, max_age, max_date, btypes_key, horizon)
-    cached = api_cache.get(cache_key)
-    if cached is not None:
-        return cached
-
-    dist_where, dist_params = build_filter_query(
-        city, district, None, None, min_age, max_age, building_types, None, max_date, prefix="t."
-    )
-    city_where, city_params = build_filter_query(
-        city, None, None, None, min_age, max_age, building_types, None, max_date, prefix="c."
-    )
-    query = f"""
-        WITH district_trend AS (
-            SELECT
-                year, season,
-                ROUND(AVG(unit_price_per_ping), 2) AS avg_price,
+                {avg_t} AS avg_price,
                 COUNT(*) AS volume
             FROM housing_data_clean t
             WHERE {dist_where}
@@ -441,7 +234,7 @@ def get_price_forecast(
         city_trend AS (
             SELECT
                 year, season,
-                ROUND(AVG(unit_price_per_ping), 2) AS avg_price,
+                {avg_c} AS avg_price,
                 COUNT(*) AS volume
             FROM housing_data_clean c
             WHERE {city_where}
@@ -461,8 +254,190 @@ def get_price_forecast(
     """
     with engine.connect() as conn:
         all_params = {**dist_params, **city_params}
-        rows = [dict(row) for row in conn.execute(text(query), all_params).mappings().all()]
+        return [dict(row) for row in conn.execute(text(query), all_params).mappings().all()]
 
+
+@app.get("/api/stats")
+def get_stats(
+    city: Optional[str] = None,
+    district: Optional[str] = None,
+    min_price: Optional[float] = None,
+    max_price: Optional[float] = None,
+    min_age: Optional[float] = None,
+    max_age: Optional[float] = None,
+    min_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
+    max_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
+    tx_type: str = Query("all", pattern="^(all|existing|presale)$"),
+    building_types: List[str] = Query(None),
+):
+    btypes_key = tuple(sorted(building_types)) if building_types else ()
+    cache_key = ("stats_v2", city, district, min_price, max_price, min_age, max_age, min_date, max_date, tx_type, btypes_key)
+    cached = api_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    where_clause, params = build_filter_query(
+        city, district, min_price, max_price, min_age, max_age, building_types, min_date, max_date, tx_type=tx_type
+    )
+    avg_sql = PURE_AVG_SQL.format(p="")
+    med_sql = PURE_MEDIAN_SQL.format(p="")
+    query = (
+        "SELECT COUNT(*) AS total_count, "
+        f"{avg_sql} AS avg_price, "
+        f"{med_sql} AS median_price, "
+        "COALESCE(ROUND(AVG(building_pings), 2), 0) AS avg_pings, "
+        "COALESCE(ROUND(SUM(total_price) / 100000000, 2), 0) AS total_amount_yi, "
+        "COALESCE(ROUND(AVG(building_age_at_transaction), 1), 0) AS avg_age, "
+        "COUNT(*) FILTER (WHERE is_presale = TRUE) AS presale_count, "
+        "COUNT(*) FILTER (WHERE has_unsplit_berth = TRUE) AS unsplit_berth_count "
+        f"FROM housing_data_clean WHERE {where_clause}"
+    )
+    with engine.connect() as conn:
+        result = conn.execute(text(query), params).mappings().first()
+        data = dict(result) if result else {}
+    api_cache.set(cache_key, data)
+    return data
+
+
+@app.get("/api/trends")
+def get_trends(
+    city: str,
+    district: Optional[str] = None,
+    min_age: Optional[float] = None,
+    max_age: Optional[float] = None,
+    min_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
+    max_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
+    tx_type: str = Query("all", pattern="^(all|existing|presale)$"),
+    building_types: List[str] = Query(None),
+):
+    btypes_key = tuple(sorted(building_types)) if building_types else ()
+    cache_key = ("trends_v2", city, district, min_age, max_age, min_date, max_date, tx_type, btypes_key)
+    cached = api_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    data = _query_quarterly_trends(city, district, min_age, max_age, min_date, max_date, building_types, tx_type=tx_type)
+    api_cache.set(cache_key, data)
+    return data
+
+
+@app.get("/api/transactions")
+def get_transactions(
+    city: Optional[str] = None,
+    district: Optional[str] = None,
+    min_price: Optional[float] = None,
+    max_price: Optional[float] = None,
+    min_age: Optional[float] = None,
+    max_age: Optional[float] = None,
+    min_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
+    max_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
+    tx_type: str = Query("all", pattern="^(all|existing|presale)$"),
+    building_types: List[str] = Query(None),
+    limit: int = Query(1000, ge=1, le=2000),
+):
+    """回傳最新成交明細（含拆車位與預售屋標記，加上 LIMIT 防護）"""
+    where_clause, params = build_filter_query(
+        city, district, min_price, max_price, min_age, max_age, building_types, min_date, max_date, tx_type=tx_type
+    )
+    params["limit"] = limit
+    query = (
+        "SELECT serial_number, transaction_western_date, address, building_state, total_price, "
+        "unit_price_per_ping, building_pings, building_age_at_transaction, is_presale, has_unsplit_berth "
+        f"FROM housing_data_clean WHERE {where_clause} "
+        "ORDER BY transaction_western_date DESC LIMIT :limit"
+    )
+    with engine.connect() as conn:
+        result = conn.execute(text(query), params).mappings().all()
+        return [dict(row) for row in result]
+
+
+@app.get("/api/map-data")
+def get_map_data(
+    city: str = "all",
+    mode: str = "price",
+    min_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
+    max_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
+    min_age: Optional[float] = None,
+    max_age: Optional[float] = None,
+    min_price: Optional[float] = None,
+    max_price: Optional[float] = None,
+    tx_type: str = Query("all", pattern="^(all|existing|presale)$"),
+    building_types: List[str] = Query(None),
+):
+    """熱力圖 API：支援全台或單一縣市，並以拆車位純住宅均價動態計算 100% 基準線。"""
+    btypes_key = tuple(sorted(building_types)) if building_types else ()
+    cache_key = ("map_data_v2", city, mode, min_date, max_date, min_age, max_age, min_price, max_price, tx_type, btypes_key)
+    cached = api_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    where_sql, params = build_filter_query(
+        city, None, min_price, max_price, min_age, max_age, building_types, min_date, max_date, tx_type=tx_type
+    )
+    where_sql = f"township IS NOT NULL AND {where_sql}"
+
+    if mode == "price":
+        value_sql = "ROUND(CAST(ds.d_avg AS numeric) / NULLIF(CAST(tb.avg_val AS numeric), 0) * 100, 2)"
+    else:
+        value_sql = "ROUND(CAST(ds.d_vol AS numeric) / NULLIF(CAST(tb.avg_vol AS numeric), 0) * 100, 2)"
+
+    pure_avg = PURE_AVG_SQL.format(p="")
+    query = f"""
+        WITH filtered_data AS (
+            SELECT city, township, unit_price_per_ping, has_unsplit_berth
+            FROM housing_data_clean
+            WHERE {where_sql}
+        ),
+        target_benchmark AS (
+            SELECT
+                {pure_avg} AS avg_val,
+                COUNT(*)::float / NULLIF(COUNT(DISTINCT (city || township)), 0) AS avg_vol
+            FROM filtered_data
+        ),
+        districts_stats AS (
+            SELECT
+                (city || township) AS full_name,
+                {pure_avg} AS d_avg,
+                COUNT(*) AS d_vol
+            FROM filtered_data
+            GROUP BY city, township
+        )
+        SELECT
+            TRIM(REPLACE(full_name, '臺', '台')) AS name,
+            {value_sql} AS value,
+            ds.d_vol AS actual_count
+        FROM districts_stats ds CROSS JOIN target_benchmark tb
+    """
+
+    with engine.connect() as conn:
+        result = conn.execute(text(query), params).mappings().all()
+        data = [dict(row) for row in result]
+    api_cache.set(cache_key, data)
+    return data
+
+
+# ==========================================
+# 3. 統計趨勢 API：未來 1~8 季房價走勢推估
+# ==========================================
+@app.get("/api/ml/forecast")
+def get_price_forecast(
+    city: str,
+    district: Optional[str] = None,
+    min_age: Optional[float] = None,
+    max_age: Optional[float] = None,
+    max_date: Optional[str] = Query(None, pattern=DATE_YM_PATTERN),
+    tx_type: str = Query("all", pattern="^(all|existing|presale)$"),
+    building_types: List[str] = Query(None),
+    horizon: int = Query(4, ge=1, le=8),
+):
+    """依據實際交易季度走勢，以阻尼季節性時間序列推估未來 1~8 季單價區間與多步滾動回測 MAPE。"""
+    btypes_key = tuple(sorted(building_types)) if building_types else ()
+    cache_key = ("ml_forecast_v2", city, district, min_age, max_age, max_date, tx_type, btypes_key, horizon)
+    cached = api_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    rows = _query_quarterly_trends(city, district, min_age, max_age, None, max_date, building_types, tx_type=tx_type)
     use_district = bool(district and district.strip() != "all")
     data = forecast_quarterly_trend(rows, horizon=horizon, use_district=use_district)
     api_cache.set(cache_key, data)
@@ -666,11 +641,11 @@ def get_presale_cancellations(city: str = "all"):
 @app.get("/api/risk/grace-period-pressure")
 def get_grace_period_pressure(city: str = "all"):
     """
-    間接觀測「交屋後 3~5 年（寬限期屆滿窗口）」新建案成屋轉手賣壓與折價讓利比例。
-    以屋齡 2.5~5.5 年且單價低於同區同屋齡均價 85% 作為讓利／急售參考指標。
+    間接觀測「交屋後 3~5 年（寬限期常見屆滿窗口）」純成屋轉手量與同區同建物型態折價比例。
+    嚴格限縮成屋（is_presale = FALSE）並扣除未拆車位稀釋，改以「同行政區 × 同建物型態均價 85%」作為較客觀的折價基準。
     """
     city_clean = city.strip() if city else "all"
-    cache_key = ("risk_grace_pressure", city_clean)
+    cache_key = ("risk_grace_pressure_v2", city_clean)
     cached = api_cache.get(cache_key)
     if cached is not None:
         return cached
@@ -688,11 +663,13 @@ def get_grace_period_pressure(city: str = "all"):
             COUNT(*) AS total_count,
             COUNT(*) FILTER (WHERE building_age_at_transaction BETWEEN 2.5 AND 5.5) AS age3_5_count,
             COALESCE(
+                ROUND(AVG(unit_price_per_ping) FILTER (WHERE building_age_at_transaction BETWEEN 2.5 AND 5.5 AND has_unsplit_berth = FALSE), 2),
                 ROUND(AVG(unit_price_per_ping) FILTER (WHERE building_age_at_transaction BETWEEN 2.5 AND 5.5), 2),
                 0
             ) AS age3_5_avg_price
         FROM housing_data_clean
         WHERE is_special_transaction = FALSE
+          AND is_presale = FALSE
           AND transaction_western_date IS NOT NULL
           AND year BETWEEN 111 AND 125
           AND season BETWEEN 1 AND 4
@@ -701,50 +678,70 @@ def get_grace_period_pressure(city: str = "all"):
         ORDER BY year, season
     """
 
-    group_cols = "city, township" if city_clean != "all" else "city, township"
     min_area_cnt = 15 if city_clean == "all" else 5
     hotspot_sql = f"""
         WITH latest_q AS (
             SELECT MAX(year * 4 + season) AS max_q
             FROM housing_data_clean
-            WHERE is_special_transaction = FALSE AND year BETWEEN 111 AND 125 AND season BETWEEN 1 AND 4
+            WHERE is_special_transaction = FALSE
+              AND is_presale = FALSE
+              AND year BETWEEN 111 AND 125
+              AND season BETWEEN 1 AND 4
         ),
         recent_new AS (
             SELECT
                 city,
                 township,
+                CASE
+                    WHEN building_state LIKE '住宅大樓%' THEN '住宅大樓'
+                    WHEN building_state LIKE '華廈%' THEN '華廈'
+                    WHEN building_state LIKE '公寓%' THEN '公寓'
+                    WHEN building_state LIKE '透天厝%' THEN '透天厝'
+                    WHEN building_state LIKE '套房%' THEN '套房'
+                    ELSE '其他'
+                END AS btype_group,
                 unit_price_per_ping
             FROM housing_data_clean, latest_q
             WHERE is_special_transaction = FALSE
+              AND is_presale = FALSE
+              AND has_unsplit_berth = FALSE
               AND building_age_at_transaction BETWEEN 2.5 AND 5.5
               AND (year * 4 + season) >= (latest_q.max_q - 3)
               AND township IS NOT NULL
               AND unit_price_per_ping > 0
               {city_filter}
         ),
-        area_avg AS (
+        type_benchmark AS (
             SELECT
                 city,
                 township,
-                AVG(unit_price_per_ping) AS avg_p,
-                COUNT(*) AS cnt
+                btype_group,
+                AVG(unit_price_per_ping) AS type_avg_p,
+                COUNT(*) AS type_cnt
             FROM recent_new
-            GROUP BY {group_cols}
+            GROUP BY city, township, btype_group
+        ),
+        area_summary AS (
+            SELECT
+                r.city,
+                r.township,
+                COUNT(*) AS volume_4q,
+                ROUND(AVG(r.unit_price_per_ping), 2) AS avg_price,
+                COUNT(*) FILTER (WHERE tb.type_cnt >= 3 AND r.unit_price_per_ping < tb.type_avg_p * 0.85) AS discount_count
+            FROM recent_new r
+            JOIN type_benchmark tb
+              ON r.city = tb.city AND r.township = tb.township AND r.btype_group = tb.btype_group
+            GROUP BY r.city, r.township
         )
         SELECT
-            r.city,
-            r.township,
-            a.cnt AS volume_4q,
-            ROUND(a.avg_p, 2) AS avg_price,
-            COUNT(*) FILTER (WHERE r.unit_price_per_ping < a.avg_p * 0.85) AS discount_count,
-            ROUND(
-                COUNT(*) FILTER (WHERE r.unit_price_per_ping < a.avg_p * 0.85)::numeric / NULLIF(a.cnt, 0) * 100,
-                1
-            ) AS discount_ratio_pct
-        FROM recent_new r
-        JOIN area_avg a ON r.city = a.city AND r.township = a.township
-        WHERE a.cnt >= {min_area_cnt}
-        GROUP BY r.city, r.township, a.cnt, a.avg_p
+            city,
+            township,
+            volume_4q,
+            avg_price,
+            discount_count,
+            ROUND(discount_count::numeric / NULLIF(volume_4q, 0) * 100, 1) AS discount_ratio_pct
+        FROM area_summary
+        WHERE volume_4q >= {min_area_cnt}
         ORDER BY volume_4q DESC, discount_ratio_pct DESC
         LIMIT 12
     """
@@ -793,15 +790,21 @@ def get_grace_period_pressure(city: str = "all"):
         r["avg_price"] = float(r["avg_price"] or 0)
         r["discount_ratio_pct"] = float(r["discount_ratio_pct"] or 0)
 
-    recent_4 = trend_rows[-4:] if len(trend_rows) >= 4 else trend_rows
+    # 若最末季申報量低於前一季 50%，視為尚未申報完整之尾季，改以前兩完整季計算季變動避免假性暴跌
+    complete_rows = trend_rows
+    if len(trend_rows) >= 3 and trend_rows[-2]["total_count"] > 0:
+        if trend_rows[-1]["total_count"] < trend_rows[-2]["total_count"] * 0.50:
+            complete_rows = trend_rows[:-1]
+
+    recent_4 = complete_rows[-4:] if len(complete_rows) >= 4 else complete_rows
     recent_4q_count = sum(int(r["age3_5_count"] or 0) for r in recent_4)
     recent_4q_total = sum(int(r["total_count"] or 0) for r in recent_4)
     recent_4q_share = round((recent_4q_count / recent_4q_total * 100.0), 2) if recent_4q_total > 0 else 0.0
 
     qoq_change_pct = 0.0
-    if len(trend_rows) >= 2:
-        prev_c = int(trend_rows[-2]["age3_5_count"] or 0)
-        curr_c = int(trend_rows[-1]["age3_5_count"] or 0)
+    if len(complete_rows) >= 2:
+        prev_c = int(complete_rows[-2]["age3_5_count"] or 0)
+        curr_c = int(complete_rows[-1]["age3_5_count"] or 0)
         if prev_c > 0:
             qoq_change_pct = round(((curr_c - prev_c) / prev_c) * 100.0, 1)
 
@@ -816,7 +819,7 @@ def get_grace_period_pressure(city: str = "all"):
             "recent_4q_share_pct": recent_4q_share,
             "qoq_change_pct": qoq_change_pct,
             "avg_discount_ratio_pct": avg_discount_ratio,
-            "latest_quarter": trend_rows[-1]["label"] if trend_rows else "-",
+            "latest_quarter": complete_rows[-1]["label"] if complete_rows else "-",
         },
         "quarterly_trend": trend_rows,
         "hotspot_districts": hotspot_rows,

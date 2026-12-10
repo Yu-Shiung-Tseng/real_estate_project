@@ -26,26 +26,23 @@ export function MobileNoticeModal() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="mobile-notice-title"
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-[#16181D]/65 p-5"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-[#0F172A]/60 p-4"
     >
-      <div className="w-full max-w-sm border border-[#16181D] bg-[#F6F5F1] p-6 text-left">
-        <p
-          id="mobile-notice-title"
-          className="font-serif text-xl font-bold text-[#16181D]"
-        >
+      <div className="w-full max-w-sm rounded border border-[#CBD5E1] bg-white p-5 text-left">
+        <p id="mobile-notice-title" className="text-base font-bold text-[#111827]">
           建議使用平板或桌機瀏覽
         </p>
 
-        <p className="mt-3 text-sm leading-relaxed text-[#4A5260]">
-          為求最佳大數據圖表、地圖與交易明細閱讀體驗，本網站建議使用平板或桌機解析度（螢幕寬度 768px 以上）。
+        <p className="mt-2 text-sm leading-relaxed text-[#475569]">
+          本網站包含走勢圖、行政區熱力圖與多欄位交易明細表，建議使用螢幕寬度 768px 以上裝置檢視以獲得完整畫面。
         </p>
 
         <button
           type="button"
           onClick={() => setIsDismissed(true)}
-          className="mt-6 w-full bg-[#0F4C5C] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0A3743] transition-colors"
+          className="mt-5 w-full rounded bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1E40AF] transition-colors"
         >
-          仍要繼續瀏覽
+          繼續瀏覽
         </button>
       </div>
     </div>

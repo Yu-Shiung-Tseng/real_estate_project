@@ -8,12 +8,8 @@ module.exports = {
           '"Noto Sans TC"',
           '"PingFang TC"',
           '"Microsoft JhengHei"',
+          "system-ui",
           "sans-serif",
-        ],
-        serif: [
-          '"Noto Serif TC"',
-          '"Songti TC"',
-          "serif",
         ],
       },
     },

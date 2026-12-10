@@ -1,31 +1,23 @@
-# DESIGN.md — 台灣房價儀表板設計系統（Editorial Civic Data Desk v2.2）
+# DESIGN.md — 台灣房價儀表板設計系統（Taiwan Market Utility v2.3）
 
-## Aesthetic Direction (Operate + Read Modes)
-依循**國際財經報紙與編輯式資料圖冊（Editorial Design）**邏輯：放棄圓角卡片盒、側邊強調色條、懸浮陰影、膠囊標籤與泛濫線性圖標；改採開放式紙張排版，透過有意識的負空間、統一基線網格、非對稱比例（8/4、4/8、7/5）、強字號對比（`Noto Serif TC` × `Noto Sans TC`）與粗細分割線（`2px #16181D` 主章節線、`1px #D8D4C9` 次分割線）建立清晰閱讀動線。
+## Aesthetic Direction (Operate Mode)
+依循台灣在地財經與房產實戰工具（如樂居、財報狗、Goodinfo）的 **Operate Mode** 原則：工具退到任務之後，放棄歐美米色報紙風、大號襯線體、紫藍漸層與 AI 廢話副標題；改採**純白冷灰、單一無襯線字體、高資訊密度、俐落直線圖表與高度一致的表單元件**，讓使用者一開頁就能即時查詢並比對數據。
 
-## Color Tokens（嚴格 1 主色 × 1 強調色 × 中性色；全站文字皆 ≥ 4.5:1 WCAG AA）
+## Color Tokens（全站內文與輔助字皆 ≥ 4.5:1 WCAG AA）
 | Role | Hex | Usage |
 |---|---|---|
-| Ground (Paper) | `#F6F5F1` | 全站開放式礦物紙底色 |
-| Surface Input | `#FFFFFF` | 表單輸入欄與表格懸停底色（平切無圓角盒、無陰影） |
-| Surface Band | `#ECEAE3` | 表頭、選中列、低價列微幅底紋 |
-| Rule Strong | `#16181D` | 2px 頁面刊頭與重大專題頂線、表頭頂線 |
-| Rule Hairline | `#D8D4C9` | 1px 欄間垂直線與區塊底線 |
-| Rule Soft | `#E5E2D9` | 1px 表格列線與內部細分隔線 |
-| Ink Primary | `#16181D` | 主標題、主指標數字、重點文字（對比 > 15:1） |
-| Ink Secondary | `#4A5260` | 內文、標籤、圖表軸標籤（對比 > 7.5:1） |
-| Ink Muted | `#616A78` | 註記、期別、來源說明（對比 > 5.1:1） |
-| **Brand Primary（唯一主色）** | `#0F4C5C` | 主按鈕、作用中底線頁籤、區域單價線、待售新成屋主色（hover `#0A3743`） |
-| **Brand Accent（唯一強調色）** | `#B5382A` | 縣市大盤基準虛線、預售解約警示、高空屋率／高讓利佔比、低價標記（深版 `#8F281D`） |
+| Ground (Canvas) | `#F3F5F8` | 全站底色（冷靜中性淺灰） |
+| Surface (Panel) | `#FFFFFF` | 工具列、指標條、圖表與表格容器（`1px solid #E2E8F0`、`rounded` 4px、無重陰影） |
+| Surface Muted | `#F8FAFC` | 表頭與區塊標題帶 |
+| Border | `#E2E8F0` / `#CBD5E1` | 面板邊框、輸入框與分隔線 |
+| Ink Primary | `#111827` | 標題、主要數值、強調文字 |
+| Ink Secondary | `#475569` | 標籤、表格內文、頁尾輔助資訊（於 `#F3F5F8` 對比 > 6.8:1） |
+| Ink Muted | `#64748B` | 純白底輔助標註（對比 4.76:1，僅用於 `#FFFFFF`／`#F8FAFC` 上） |
+| Brand Primary | `#1D4ED8` | 查詢按鈕、作用中導覽頁籤、中位單價、主走勢線（hover `#1E40AF`） |
+| Alert / Benchmark | `#DC2626` / `#B91C1C` | 縣市大盤對照虛線、總價、解約潮、高空屋率／折價警示 |
 
-## Typography（嚴格不超過兩種字體家族）
-- **Editorial Serif**：`"Noto Serif TC", "Songti TC", serif` — 頁面 `h1`（36～38px）、專題 `h2`（22～26px）、主要頭條數字（36～46px）
-- **UI & Data Sans**：`"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif` — 正文（14～15px）、表格與輸入項、最小功能文字 `12px`（`text-xs`）
-- **Tabular Numerals**：所有價格、筆數、坪數、比率與日期強制套用 `tabular-nums`。
-
-## Five Editorial Rules Enforced Across All Routes
-1. **開放式無卡片容器**：零 `rounded-xl` / `rounded-lg` 卡片盒、零側邊色條、零 `shadow-*` 懸浮陰影。
-2. **零 AI Slop**：禁用漸層、發光、玻璃擬態（`backdrop-blur`）、裝飾性幾何圖形、膠囊標籤（`rounded-full` 徽章）與純裝飾性線性圖標（僅保留搜尋、排序、分頁、收合箭頭與站長聯絡信封等功能圖示）。
-3. **非對稱構圖與張力字階**：主頁採「水平開放查詢條 → 8/4 圖表與右側帳冊 → 全寬報表」；解約與賣壓頁三章節分別採「4/8＋5/7」、「雙頭條＋7/5 互動排行」、「8/4＋全寬表」的節奏變化；關於／法務頁採「左 3～4 欄目錄題名｜右 8～9 欄 65ch 專欄」。
-4. **雙色雙字體克制系統**：移除過往綠／黃／橘／琥珀等五彩狀態標籤，圖表熱力圖色階亦收斂於深港青 `#0F4C5C` ⇄ 暖紙白 `#F6F5F1` ⇄ 磚紅 `#B5382A`。
-5. **依敘事目的獨立版式**：拒絕「標題＋副標＋四格等寬卡＋兩格等寬卡」重複套版。
+## Typography（單一無襯線字體家族，零襯線展示字）
+- **Font Family**：`"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif`
+- **Tighter Scale（Operate Mode）**：`h1` `20px`、`h2` `16px`、KPI 數據 `20px`、`body/table` `13px–14px`、最小功能字 `12px`；所有數字一律 `tabular-nums`。
+- **Copy Discipline**：杜絕長破折號作文與重複說明副標題，所有圖表與標籤直陳重點。
+- **Charts**：全站折線採俐落直線（`smooth: false`），熱力圖沿用台灣直覺藍冷（低於均價）至紅熱（高於均價）色階。

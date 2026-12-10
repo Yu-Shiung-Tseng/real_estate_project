@@ -5,19 +5,19 @@ import routes from "@/routes";
 
 export function Dashboard() {
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-[#F6F5F1] text-[#16181D]">
-      <header className="sticky top-0 z-30 border-b border-[#D8D4C9] bg-[#F6F5F1]">
-        <div className="mx-auto max-w-[1440px] px-4 sm:px-8">
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#F3F5F8] text-[#111827]">
+      <header className="sticky top-0 z-30 border-b border-[#E2E8F0] bg-white">
+        <div className="mx-auto max-w-[1440px] px-3 sm:px-5">
           <DashboardNavbar />
         </div>
       </header>
 
-      <div className="mx-auto flex min-h-[calc(100vh-57px)] max-w-[1440px] flex-col justify-between px-4 py-6 sm:px-8 sm:py-10 min-w-0">
+      <div className="mx-auto flex min-h-[calc(100vh-49px)] max-w-[1440px] flex-col justify-between px-3 py-4 sm:px-5 sm:py-5 min-w-0">
         <main className="min-w-0">
           <Suspense
             fallback={
-              <div className="border-t-2 border-[#16181D] py-16 text-sm text-[#4A5260]">
-                載入頁面模組中...
+              <div className="rounded border border-[#E2E8F0] bg-white px-4 py-12 text-center text-sm text-[#64748B]">
+                載入中...
               </div>
             }
           >
@@ -33,7 +33,7 @@ export function Dashboard() {
           </Suspense>
         </main>
 
-        <div className="mt-16 sm:mt-20">
+        <div className="mt-10">
           <Footer />
         </div>
       </div>
