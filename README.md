@@ -75,6 +75,31 @@ Cloudflare Tunnel (Zero Trust)
 
 ---
 
+## 模組架構與自動化測試
+
+- **後端模組化（FastAPI `APIRouter`）**：
+  - [src/api_main.py](src/api_main.py)：應用程式進入點、CORS 設定、`/api/health` 與路由掛載
+  - [src/core.py](src/core.py)：資料庫連線池、`BoundedTTLCache`、`YYYY-MM` 日期驗證與共用 SQL 過濾組裝器
+  - [src/routers/market.py](src/routers/market.py)：行政區、統計、走勢、明細、熱力圖與趨勢推估端點
+  - [src/routers/risk.py](src/routers/risk.py)：預售屋公開解約與屋齡 3～5 年成屋賣壓端點
+  - [src/routers/supply.py](src/routers/supply.py)：官方待售新成屋與低度使用空屋端點
+  - [src/ml_engine.py](src/ml_engine.py)：真實日曆季阻尼季節性時間序列與多步滾動回測核心
+- **前端元件拆分**：
+  - [frontend/src/pages/dashboard/home.jsx](frontend/src/pages/dashboard/home.jsx)：查詢表單、6 指標數據條與主圖表／熱力圖容器
+  - [frontend/src/components/dashboard/SupplyQuickCard.jsx](frontend/src/components/dashboard/SupplyQuickCard.jsx)、[MortgageCalculator.jsx](frontend/src/components/dashboard/MortgageCalculator.jsx)、[TransactionsTable.jsx](frontend/src/components/dashboard/TransactionsTable.jsx)：狀態隔離之右側供給快訊、獨立收合房貸試算與成交明細表
+- **自動化回歸測試（`tests/`）**：
+  - 涵蓋工具與日期／快取單元測試（[tests/test_core_utils.py](tests/test_core_utils.py)）、時間序列演算法測試（[tests/test_ml_engine.py](tests/test_ml_engine.py)）與全端點契約／安全性／資料一致性測試（[tests/test_api_contract.py](tests/test_api_contract.py)）。
+  ```bash
+  # 使用 Python 內建 unittest 直接執行
+  python -m unittest discover -s tests -v
+
+  # 或安裝開發相依套件後使用 pytest
+  pip install -r requirements-dev.txt
+  pytest -v
+  ```
+
+---
+
 ## 本機部署與資料更新流程
 
 ### 1. 設定環境變數

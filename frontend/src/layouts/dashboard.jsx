@@ -5,8 +5,8 @@ import routes from "@/routes";
 
 export function Dashboard() {
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-[#F3F5F8] text-[#111827]">
-      <header className="sticky top-0 z-30 border-b border-[#E2E8F0] bg-white">
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#F6F5F1] text-[#141923]">
+      <header className="sticky top-0 z-30 border-b border-[#DEDBD2] bg-white">
         <div className="mx-auto max-w-[1440px] px-3 sm:px-5">
           <DashboardNavbar />
         </div>
@@ -16,7 +16,7 @@ export function Dashboard() {
         <main className="min-w-0">
           <Suspense
             fallback={
-              <div className="rounded border border-[#E2E8F0] bg-white px-4 py-12 text-center text-sm text-[#64748B]">
+              <div className="rounded border border-[#DEDBD2] bg-white px-4 py-12 text-center text-sm text-[#596374]">
                 載入中...
               </div>
             }
